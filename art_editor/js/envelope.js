@@ -109,16 +109,20 @@
     const { program, data } = images(stock), recs = new Map(), r = rows(program);
     const env = { flags: new Set(), capacity: 0, chunks: 0, count: 0, allocation: 0, uploadLength: 0, shapes: new Set(), attributes: 0,
       tables: new Set(), sourceHigh: new Set(), uploadSlack: 0, origin: [0, 0, 0, 0], tableBytesHigh: 0 };
+    const validRecord = c => !c.outside && c.table >= 0 && c.table + 256 <= DATA_SIZE && c.uploads.every(u => u.source >= 0 && u.source < DATA_SIZE);
     for (const [, row] of r) {
+      let c = recs.get(row.pointer);
+      if (!c) {
+        c = record(program, row.pointer);
+        if (!validRecord(c)) continue;
+        recs.set(row.pointer, c);
+        env.flags.add(c.flags); env.capacity = Math.max(env.capacity, c.capacity); env.chunks = Math.max(env.chunks, c.chunks); env.count = Math.max(env.count, c.count);
+        env.allocation = Math.max(env.allocation, c.allocation); env.tables.add(c.table);
+        for (const u of c.uploads) { env.uploadLength = Math.max(env.uploadLength, u.length); env.sourceHigh.add(u.word >>> 26); env.uploadSlack = Math.max(env.uploadSlack, u.dest * 16 + u.requested - c.allocation); }
+        for (const cell of c.cells) { env.shapes.add(cell.shape); env.attributes |= cell.attributes; }
+      }
       env.origin[0] = Math.min(env.origin[0], row.origin_x); env.origin[1] = Math.max(env.origin[1], row.origin_x);
       env.origin[2] = Math.min(env.origin[2], row.origin_y); env.origin[3] = Math.max(env.origin[3], row.origin_y);
-      if (recs.has(row.pointer)) continue;
-      const c = record(program, row.pointer); recs.set(row.pointer, c);
-      if (c.outside) throw new Error('A stock record lies outside the program image.');
-      env.flags.add(c.flags); env.capacity = Math.max(env.capacity, c.capacity); env.chunks = Math.max(env.chunks, c.chunks); env.count = Math.max(env.count, c.count);
-      env.allocation = Math.max(env.allocation, c.allocation); env.tables.add(c.table);
-      for (const u of c.uploads) { env.uploadLength = Math.max(env.uploadLength, u.length); env.sourceHigh.add(u.word >>> 26); env.uploadSlack = Math.max(env.uploadSlack, u.dest * 16 + u.requested - c.allocation); }
-      for (const cell of c.cells) { env.shapes.add(cell.shape); env.attributes |= cell.attributes; }
     }
     for (const t of env.tables) for (let i = 0; i < 256; i++) if ((data[t + i] & 0xc0) === 0x80) env.tableBytesHigh++;
     return { schema: 'cps3art-envelope-v1', records: recs.size, rows: r.size, ...env, flags: [...env.flags].sort((a, b) => a - b), shapes: [...env.shapes].sort((a, b) => a - b),

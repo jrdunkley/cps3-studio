@@ -20,6 +20,8 @@
 (function engineModule(g) {
   'use strict';
   const Sh2 = g.SF3Sh2 || require('./sh2.js').Sh2;
+  /* in Node the instrument sets load with the engine (pages load kits/*.js with a script tag; workers get prepared packs) */
+  if (!g.SF3_KITS && typeof module !== 'undefined' && typeof require === 'function') { for (const f of ['guitar', 'snare', 'instruments']) { try { require(`../kits/${f}.js`); } catch (_) { /* no such kit */ } } }
   const RAM_BASE = 0x02000000, RAM_SIZE = 0x80000, ROM_BASE = 0x06000000, ROM_SIZE = 0x1000000;
   const RET = 0x06FFFFF0, STACK = 0x0200C000;
   /* Where things are in sfiii3nr1. A version-2 pack may carry its own table of the same shape
@@ -60,6 +62,70 @@
     return t;
   }
 
+  /* Optional extra instrument sets (kits/*.js register them in SF3_KITS): a
+   * kit is added only where the pack's table is empty (or, for one that replaces a table, exactly the bytes it
+   * replaces) and its sample entries are zero, so a pack made from a game that already holds it (or one this function
+   * has already prepared, as the seek worker receives) is left as it is. The table goes at the address the game has it,
+   * byte for byte; the recordings go after the end of the pack's sample memory and the entries point there: the sound
+   * is the same at any address, and the Studio's copies of Capcom's recordings stay untouched. */
+  function addKits(prg, raw, game, kits) {
+    const used = [], regions = [];
+    if (!kits || !kits.length) return { samples: raw, kits: used, regions };
+    const read = (addr, n) => {
+      for (let i = prg.length - 1; i >= 0; i--) { const r = prg[i]; if (addr >= r.addr && addr + n <= r.addr + r.bytes.length) return r.bytes.subarray(addr - r.addr, addr - r.addr + n); }
+      return null;
+    };
+    const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    let samples = raw;
+    for (const kit of kits) {
+      const ptr = read(game.tables.banks + 4 * kit.table, 4), table = ptr && read(u32(ptr, 0), 256);
+      let entries = read(game.tables.samples + 16 * kit.firstEntry, 16 * kit.samples.length);
+      /* entries past the 768-entry box (the driver's 15-bit index reaches 0x7FFF entries; the game keeps its 2I
+       * super-start sounds' entries there since 1.1) may lie in memory the pack does not hold: empty, if no pack
+       * region touches them. Keep them out of the music space (CAVE, 067D2000-067FFFE0): a song written there wipes
+       * them (entries 29696+ = 06800000 on are clear of both) */
+      if (!entries && kit.firstEntry >= 768 && kit.firstEntry + kit.samples.length <= 0x8000) {
+        const a = game.tables.samples + 16 * kit.firstEntry, n = 16 * kit.samples.length;
+        if (!prg.some((r) => a < r.addr + r.bytes.length && r.addr < a + n) && !(a < game.cave[1] && game.cave[0] < a + n)) entries = new Uint8Array(n);
+      }
+      if (!ptr || !table || !entries || entries.some((v) => v)) continue;
+      if (kit.replaces) {                                         /* only over the very table it replaces */
+        const want = kit.replaces.bytes instanceof Uint8Array ? kit.replaces.bytes : b64bytes(kit.replaces.b64), now = read(kit.replaces.at, want.length);
+        if (u32(ptr, 0) !== kit.replaces.at || !now || now.some((v, i) => v !== want[i])) continue;
+      } else if (table.some((v) => v)) continue;                  /* the pack has its own */
+      const bytes = kit.samples.map((s) => s.bytes instanceof Uint8Array ? s.bytes : b64bytes(s.b64));
+      let at = (samples.length + 15) & ~15;
+      const places = bytes.map((b) => { const p = at; at = (p + b.length + 16 + 15) & ~15; return p; });
+      const grown = new Uint8Array(at);
+      grown.set(samples); bytes.forEach((b, i) => grown.set(b, places[i]));
+      samples = grown;
+      const ent = new Uint8Array(16 * bytes.length), view = new DataView(ent.buffer);
+      kit.samples.forEach((s, i) => {
+        const p = places[i], n = bytes[i].length;
+        view.setUint32(16 * i, p); view.setUint32(16 * i + 4, s.loop === null || s.loop === undefined ? p + n : p + s.loop);
+        view.setUint32(16 * i + 8, p + n); view.setInt32(16 * i + 12, s.root);
+      });
+      const tab = kit.table_bytes instanceof Uint8Array ? kit.table_bytes : b64bytes(kit.tableB64);
+      const pointer = new Uint8Array(4); new DataView(pointer.buffer).setUint32(0, kit.tableAt);
+      const mine = [{ addr: kit.tableAt, bytes: tab.slice() }, { addr: game.tables.samples + 16 * kit.firstEntry, bytes: ent },
+                    { addr: game.tables.banks + 4 * kit.table, bytes: pointer }];
+      prg.push(...mine); regions.push(...mine);
+      used.push({ id: kit.id, title: kit.title, table: kit.table, replaces: !!kit.replaces, family: kit.family, credit: kit.credit, where: kit.where, programs: kit.programs,
+                  firstEntry: kit.firstEntry, entries: kit.samples.map((s, i) => ({ index: kit.firstEntry + i, name: s.name, start: places[i], bytes: bytes[i].length })) });
+    }
+    return { samples, kits: used, regions };
+  }
+
+  /* A program image as this engine holds it: `rom` (the whole program, e.g. the C reference's sfiii3nr1.bin) with the
+   * program bytes the instrument sets add (their tables, sample entries, bank pointers) written over it. The checks give
+   * it to the C reference so both run the same driver data (12-07: his snare moves table 0, and the driver keeps region
+   * addresses in its RAM). */
+  function kitImage(rom, pack) {
+    const out = Uint8Array.from(rom);
+    for (const r of preparePack(pack).kitRegions) out.set(r.bytes, r.addr - ROM_BASE);
+    return out;
+  }
+
   /* Decode a pack once (base64 in version 1, bytes in version 2) and keep the result on the pack, out
    * of sight of JSON and structured clone. Every engine made from the pack shares the sample array: it
    * is only ever read. */
@@ -68,7 +134,10 @@
     const prg = pack.prg.map((r) => ({ addr: r.addr, bytes: r.bytes instanceof Uint8Array ? r.bytes : b64bytes(r.b64) }));
     const raw = pack.samples instanceof Uint8Array ? pack.samples : b64bytes(pack.samples_b64);
     const game = gameOf(pack), c = game.cave;
-    const prepared = { prg, samples: new Int8Array(raw.buffer, raw.byteOffset, raw.length), game,
+    const withKits = addKits(prg, raw, game, g.SF3_KITS && g.SF3_KITS.length ? g.SF3_KITS : pack.kits);
+    const samples = withKits.samples;
+    const prepared = { prg, samples: new Int8Array(samples.buffer, samples.byteOffset, samples.length), game, kits: withKits.kits, kitRegions: withKits.regions,
+                       kitsId: withKits.kits.map((k) => k.id).join('+'),
                        cave: { preview: c[0], audition: c[0] + SLOT, bank: c[0] + 2 * SLOT, end: c[1] } };
     Object.defineProperty(pack, '__prepared', { value: prepared, enumerable: false, configurable: true });
     return prepared;
@@ -93,6 +162,7 @@
       this.pristine = this.rom.slice(T.request - ROM_BASE, T.request - ROM_BASE + 4 + 4 * this.game.requests);
       this.pristineBanks = this.rom.slice(T.banks - ROM_BASE, T.banks - ROM_BASE + 64);
       this.samples = P.samples;
+      this.kits = P.kits; this.kitsId = P.kitsId;   /* instrument sets added to the pack (see addKits) */
       this.ram = new Uint8Array(RAM_SIZE);
       this.regs = new Uint16Array(256);
       this.pos = new Uint32Array(16); this.frac = new Uint32Array(16);
@@ -393,7 +463,7 @@
   Engine.preparePack = preparePack;
   Engine.GAME = SFIII3NR1;
 
-  const api = { Engine, CHIP_RATE, FRAME_RATE, REQ_TABLE, SAMPLE_TABLE, BANKS, CHANNELS, CHANNEL_SIZE, ROM_BASE, CAVE, SLOT, b64bytes, preparePack };
+  const api = { Engine, CHIP_RATE, FRAME_RATE, REQ_TABLE, SAMPLE_TABLE, BANKS, CHANNELS, CHANNEL_SIZE, ROM_BASE, CAVE, SLOT, b64bytes, preparePack, kitImage };
   g.SF3Engine = api;
   g.SF3Modules = Object.assign(g.SF3Modules || {}, { engine: engineModule });   /* own source, for Workers */
   if (typeof module !== 'undefined') module.exports = api;

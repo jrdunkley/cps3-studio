@@ -27,7 +27,7 @@ window.ArtCharacterTimelineMount = function () {
     const i=s.editor.state.playing?s.editor.state.previewIndex:s.editor.state.frameIndex,f=a.frames[i];
     if(!f)return;
     $('animation-budget').textContent=`Game: ${info.gameDrawings} drawings · ${info.gameTicks} stored ticks   |   Draft: ${info.drawings} drawings · ${info.ticks} stored ticks`;
-    $('animation-status').textContent=info.stale?'Game sequence changed. The earlier draft is preserved; use the current game sequence to start again.':`${info.proposed?'GAMEPLAY TIMING PROPOSAL: '+(info.tickDelta>=0?'+':'')+info.tickDelta+' stored ticks; review required. ':info.timingMatches?'Timing budget matches. ':''}${info.protected} protected game records · ${a.commands.length} command records. ${info.changed?'Draft saved; build review required.':'Current game sequence.'}`;
+    $('animation-status').textContent=info.stale?'Game sequence changed. The earlier draft is preserved; use the current game sequence to start again.':`${info.proposed?'GAMEPLAY TIMING PROPOSAL: '+(info.tickDelta>=0?'+':'')+info.tickDelta+' stored ticks; review required. ':info.timingMatches?'Timing budget matches. ':''}${info.protected} protected game record${info.protected===1?'':'s'} · ${a.commands.length} command record${a.commands.length===1?'':'s'}. ${info.changed?'Draft saved; build review required.':'Current game sequence.'}`;
     $('animation-status').classList.toggle('error',info.stale||info.proposed);
     $('animation-proposed').checked=info.proposed;
     const field=$('animation-ticks');if(document.activeElement!==field)field.value=f.duration;

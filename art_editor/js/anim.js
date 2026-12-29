@@ -23,10 +23,14 @@
     for(const s of sections.slice(0,10).filter(s=>!section||s===section)){
       const start=ch.roots[s],end=ordered.find(a=>a>start);if(!end||start<BASE)throw new Error('Unbounded animation section.');
       const pointers=[];let at=start;
-      while(at+4<=end){const p=v.getUint32(at-BASE);at+=4;if(!p)break;if(p<at+8||p>=end)throw new Error('Malformed animation pointer table.');pointers.push(p);}
+      while(at+4<=end){const p=v.getUint32(at-BASE);at+=4;if(!p)break;if(p<BASE+8||p>=BASE+program.length||(p&1))throw new Error('Malformed animation pointer table.');if(p>=start&&p<at+8)throw new Error('Malformed animation pointer table.');pointers.push(p);}
       if(v.getUint32(at-BASE-4)!==0)throw new Error('No animation pointer terminator.');
-      const streams=[...new Set(pointers)].sort((a,b)=>a-b);
-      for(let slot=0;slot<pointers.length;slot++) {const p=pointers[slot],h=header(program,p),physicalEnd=streams[streams.indexOf(p)+1]-8||end,size=h.stride_dwords*4;
+      const inSec=[...new Set(pointers.filter(p=>p>=start&&p<end))].sort((a,b)=>a-b);
+      const external=[...new Set(pointers.filter(p=>p<start||p>=end))].sort((a,b)=>a-b);
+      for(let slot=0;slot<pointers.length;slot++) {const p=pointers[slot],h=header(program,p),size=h.stride_dwords*4;
+        let physicalEnd;
+        if(p>=start&&p<end){physicalEnd=inSec[inSec.indexOf(p)+1]-8||end;}
+        else {const nextExt=external[external.indexOf(p)+1];const nextAnc=ordered.find(a=>a>p)||BASE+program.length;physicalEnd=nextExt&&nextExt-8<nextAnc?nextExt-8:nextAnc;}
         out.push({character,section:s,slot,address:p,header:h,stride:size,physicalEnd,aliases:pointers.map((x,i)=>x===p?i:null).filter(x=>x!==null),records:()=>records(program,p,size,physicalEnd),scope:'physical stream; command paths require game context'});
       }
     }return out;

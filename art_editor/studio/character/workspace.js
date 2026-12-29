@@ -89,8 +89,12 @@ window.ArtCharacterWorkspace = function (config) {
     const aura = $('aura').checked && window.ArtCharacterEffects?.render(id, body, [r.x0,r.y0], editor?.state.playbackElapsed || 0);
     if (aura) c.drawImage(aura.image, aura.origin[0], aura.origin[1]); else c.drawImage(body, r.x0, r.y0);
   }
+  let ownPalette = null;
   function choose(animation, sprite) {
     active = animation; elapsed = 0; stage = stageFor(animation.frames);
+    const own = animation.palette !== undefined ? project.palettes.find(p => p.id === animation.palette) : null;
+    if (own && +$('colour').value !== own.id) { if (ownPalette === null) ownPalette = +$('colour').value; $('colour').value = String(own.id); editor.setPalette(own.colours); }
+    else if (!own && ownPalette !== null) { $('colour').value = String(ownPalette); editor.setPalette(project.palettes.find(p => p.id === ownPalette).colours); ownPalette = null; }
     editor.setFrames(animation.frames, documents);
     if (sprite !== undefined) { const index = animation.frames.findIndex(f => f.spriteId === sprite); if (index >= 0) editor.state.setFrame(index); }
     const added = newFrames(animation);
@@ -98,7 +102,7 @@ window.ArtCharacterWorkspace = function (config) {
     $('quality').disabled = !rateable(animation); $('quality').value = rateable(animation) ? String(qualityOf(animation) ?? '') : '';
     $('move-input').textContent = animation.input || animation.detail || (animation.source || 'Drawing available for manual cleanup');
     $('move-input').title = [animation.detail, animation.source].filter(Boolean).join('\n');
-    const commandText = animation.commands?.length ? ` Includes ${animation.commands.length} command records; branches are shown in stored order.` : '';
+    const commandText = animation.commands?.length ? ` Includes ${animation.commands.length} command record${animation.commands.length > 1 ? 's' : ''}; branches are shown in stored order.` : '';
     $('preview-note').textContent = avatar ? project.previewNote : 'Short holds speeds up long waits for preview only. Turn it off for recorded holds. Effect previews use separate layers; movement and hit detection are not simulated.' + commandText;
     for (const button of $('moves').children) button.classList.toggle('on', button.dataset.id === animation.id);
     frameInfo(); fit();
@@ -236,20 +240,23 @@ window.ArtCharacterWorkspace = function (config) {
         if (left) message(`Pasted; ${left} copied pixels fell past the ${[...edges].join(' and ')} edge of drawing ${r?.id ?? ''}'s canvas and were left out. Ctrl Z undoes. Ask for a bigger canvas if the pose needs them.`, true);
       };
       if (avatar) { a.pen = project.initialPen ?? 3; a.pens.render(); $('save-note').textContent = project.saveNote; }
+      else if (project.initialPen !== undefined) { a.pen = project.initialPen; a.pens.render(); }   // a project whose pens stop below the editor's default pen
+      if (!avatar && project.saveNote) $('save-note').textContent = project.saveNote;
       $('editor').querySelectorAll('.art-pens .art-pen').forEach((button, pen) => {
         button.style.display = pen < (project.penCount ?? 64) ? '' : 'none';
       });
       a.canPaint = () => { if (records.get(a.spriteId)?.editable) return canPaint(); offerCopy(); return false; };
       a.change = (label, fn) => { if (records.get(a.spriteId)?.editable || /^Select(ion| )/.test(label)) change(label, fn); else offerCopy(); };
       drawingList();
-      $('build').textContent = `${project.build} · ${project.listing === 'all' ? 'everything on disk (all=1)' : 'in-game assets only'} · current drawing PNGs`;
+      $('build').textContent = `${project.build} · ${project.listingNote || (project.listing === 'all' ? 'everything on disk (all=1)' : 'in-game assets only')} · current drawing PNGs`;
       $('reload').classList.remove('primary'); warned = '';
       library(); choose(active, previousSprite);
       if (active.id === previous && Number.isInteger(previousFrame)) editor.state.setFrame(Math.min(previousFrame, active.frames.length - 1));
-      if (project.palettes.some(p => p.id === resumed.palette)) { $('colour').value = resumed.palette; editor.setPalette(project.palettes.find(p => p.id === resumed.palette).colours); }
+      if (active.palette === undefined && project.palettes.some(p => p.id === resumed.palette)) { $('colour').value = resumed.palette; editor.setPalette(project.palettes.find(p => p.id === resumed.palette).colours); }
       frameInfo(); requestAnimationFrame(fit);
       const want = +location.hash.slice(1); if (want && records.has(want)) openDrawing(want);
-      message(`Ready: ${project.sprites.filter(r => r.editable).length} drawings, every PNG in ${project.saveFolder}${project.wiringStale?.length ? ' (copy requests to re-check: ' + project.wiringStale.join(', ') + ')' : ''}. Paint, then Save drawings. Each save keeps a backup.`);
+      const editableCount = project.sprites.filter(r => r.editable).length;
+      message(`Ready: ${editableCount} drawing${editableCount === 1 ? '' : 's'}, every PNG in ${project.saveFolder}${project.wiringStale?.length ? ' (copy requests to re-check: ' + project.wiringStale.join(', ') + ')' : ''}. Paint, then Save drawings. Each save keeps a backup.`);
     } catch (error) { message(error.message, true); }
     finally { loading = false; updateDirty(); rememberPosition(); }
   }

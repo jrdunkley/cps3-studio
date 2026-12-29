@@ -787,7 +787,8 @@
     const ok = (cond, what) => { log.push((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) failed++; };
     try {
       ok(data.songs.length === 49 && $$('#songs .item').length === 49, '49 pieces of music listed');
-      ok(data.samples.filter(Boolean).length === 733, '733 samples');
+      { const added = (engine.kits || []).reduce((n, k) => n + k.entries.length, 0);   // an added instrument set (kits/*.js) is not Capcom's
+        ok(data.samples.slice(0, 733).every(Boolean) && data.samples.filter(Boolean).length === 733 + added, `733 samples${added ? ` (+ ${added} of an added set)` : ''}`); }
       ok($$('#programs .item').length === 59, '59 music instruments listed');
       let same = 0;
       for (const s of data.songs) { const again = Seq.compile(Seq.decompile(s.bytes)); if (again.length === s.bytes.length && again.every((b, i) => b === s.bytes[i])) same++; }

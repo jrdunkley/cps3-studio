@@ -30,12 +30,13 @@
   const tempoToBpm = (tempo) => tempo / 256 * FRAME_RATE / TICKS_PER_BEAT * 60;
   const bpmToTempo = (bpm) => Math.max(1, Math.min(0xFFFF, Math.round(bpm * TICKS_PER_BEAT * 256 / 60 / FRAME_RATE)));
 
-  function readDelta(b, p) { let v = 0; while (!(b[p] & 0x80)) v = v * 128 + b[p++]; return [v, p]; }
+  function readDelta(b, p) { let v = 0; while (p < b.length && !(b[p] & 0x80)) v = v * 128 + b[p++]; if (p >= b.length) throw new Error('truncated sequence'); return [v, p]; }
   function readLength(b, p) {
+    if (p >= b.length) throw new Error('truncated sequence');
     let c = b[p++];
     if (!(c & 0x80)) return [c, p];
     let v = c & 0x7F;
-    for (;;) { c = b[p++]; v = v * 128 + (c & 0x7F); if (!(c & 0x80)) return [v, p]; }
+    for (;;) { if (p >= b.length) throw new Error('truncated sequence'); c = b[p++]; v = v * 128 + (c & 0x7F); if (!(c & 0x80)) return [v, p]; }
   }
   function pushDelta(out, v) {
     const digits = [];
@@ -80,8 +81,10 @@
           events.push(e);
         } else {
           const n = paramCount(op);
+          if (p + n > end) throw new Error(`track ${k} does not end on an event`);
           events.push({ d, k: 'cmd', op, a: Array.from(bytes.slice(p, p + n)) });
           p += n;
+          if (op === 0xFF && p < end && bytes.subarray(p, end).every((x) => x === 0)) { p = end; break; }
         }
       }
       if (p !== end) throw new Error(`track ${k} does not end on an event`);

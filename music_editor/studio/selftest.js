@@ -18,7 +18,7 @@
   };
   const a = S.assert, fixture = () => S.demo();
   S.test('boot', 'play control enables when sounds are ready', () => a(!document.querySelector('[data-action="music.play"]').disabled));
-  S.test('boot', 'ROM has 49 pieces and 733 samples', () => a(S.data.songs.length === 49 && S.data.samples.length === 733));
+  S.test('boot', 'ROM has 49 pieces and 733 samples (and an added set’s own after them)', () => { const added = (SF3Engine.preparePack(S.pack).kits || []).flatMap(k => k.entries.map(e => e.index)); a(S.data.songs.length === 49 && S.data.samples.length === 733 + added.length && added.every((i, n) => i === 733 + n && S.data.samples[i])); });
   S.test('boot', 'catalog has 59 music instruments', () => a(Object.values(S.state.catalog.programs).filter(p => p.bank === 0).length === 59));
   S.test('state', 'new project normalises and builds', () => { S.state.newProject(fixture()); const b = S.state.build(); a(b.bytes.length > 33 && b.report.tracks.length > 0); });
   S.test('state', 'unchanged revision reuses the build', () => a(S.state.build() === S.state.build()));

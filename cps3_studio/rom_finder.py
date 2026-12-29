@@ -314,7 +314,10 @@ class Finder:
             settings = {'modes/' + p.name: p for p in modes.iterdir() if p.is_file() and p.suffix.lower() == '.nv'}
         except OSError:
             pass
-        return add('infinite', 'Infinite', client / 'Infinite' / 'roms', why, settings, client)
+        for sub in (client / 'Infinite' / 'roms', client / 'Infinite' / 'super_sf3' / 'roms'):
+            if add('infinite', 'Super Street Fighter 3', sub, why, settings, client):
+                return True
+        return False
 
     def file(self, set_id, name):
         """The path of one served file of a found set (only the two zips and the client's mode settings)."""
@@ -345,11 +348,16 @@ def choose_folder(title='Where is your game? Choose the folder with sfiii3nr1.zi
 
 
 def resolve_choice(folder):
-    """A chosen folder may be the ROMs folder itself, a Fightcade folder or an Infinite client folder."""
+    """A chosen folder may be the ROMs folder itself, a Fightcade folder or an Infinite / Super SF3 client folder."""
     folder = Path(folder)
-    for candidate in (folder, folder / 'roms', folder / 'ROMs', folder / 'emulator' / 'fbneo' / 'ROMs', folder / 'Infinite' / 'roms'):
+    for candidate in (folder, folder / 'roms', folder / 'ROMs', folder / 'emulator' / 'fbneo' / 'ROMs',
+                      folder / 'Infinite' / 'roms', folder / 'Infinite' / 'super_sf3' / 'roms'):
         if _has_set(candidate):
-            return candidate.parent.parent if candidate.parent.name == 'Infinite' and (candidate.parent.parent / CLIENT_MARKER).is_file() else candidate
+            if candidate.parent.name == 'Infinite' and (candidate.parent.parent / CLIENT_MARKER).is_file():
+                return candidate.parent.parent
+            if candidate.parent.parent.name == 'Infinite' and (candidate.parent.parent.parent / CLIENT_MARKER).is_file():
+                return candidate.parent.parent.parent
+            return candidate
     return None
 
 

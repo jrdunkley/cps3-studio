@@ -66,6 +66,34 @@ def handler_for(projects, default, source_root=ROOT, finder=None, private_data=F
     # Work handed over by a page opened from disk (file://), kept here once until the app window collects it.
     handoffs, handoff_lock = {}, threading.Lock()
 
+    # The Sound names page (music_editor/naming): user-defined sound names live in one JSON file (CPS3_STUDIO_LABELS, else
+    # music_editor/naming/owner_labels.json); every save also writes music_editor/naming/labels.js, which the Studio's
+    # pages load so the catalog shows his names.
+    labels_file = Path(os.environ.get('CPS3_STUDIO_LABELS') or source_root / 'music_editor' / 'naming' / 'owner_labels.json')
+    labels_js = source_root / 'music_editor' / 'naming' / 'labels.js'
+    labels_lock = threading.Lock()
+
+    def labels_read():
+        try:
+            data = json.loads(labels_file.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            data = {'version': 1, 'labels': {}}
+        data['revision'] = hashlib.sha256(json.dumps(data['labels'], sort_keys=True).encode('utf-8')).hexdigest()[:12] if data['labels'] else ''
+        return data
+
+    def labels_write(data):
+        labels_file.parent.mkdir(parents=True, exist_ok=True)
+        body = {'version': 1, 'labels': {k: data['labels'][k] for k in sorted(data['labels'])}}
+        for target, text in ((labels_file, json.dumps(body, indent=1, ensure_ascii=False) + '\n'), (labels_js, None)):
+            if text is None:
+                out = labels_read()
+                text = ("/* The owner's own sound names, from naming/owner_labels.json (the Sound names page); written by the local "
+                        "Studio server, do not edit. */\n(function (g) { g.SF3_OWNER_LABELS = " + json.dumps({'revision': out['revision'], 'labels': out['labels']}, ensure_ascii=False)
+                        + '; if (typeof module !== "undefined") module.exports = g.SF3_OWNER_LABELS; })(typeof window !== "undefined" ? window : globalThis);\n')
+            tmp = target.with_name(target.name + '.tmp')
+            tmp.write_text(text, encoding='utf-8')
+            os.replace(tmp, target)
+
     class Handler(BaseHTTPRequestHandler):
         def send(self, status, payload, mime='application/json', public=False):
             body = json.dumps(payload).encode('utf-8') if mime == 'application/json' else payload
@@ -114,6 +142,9 @@ def handler_for(projects, default, source_root=ROOT, finder=None, private_data=F
                     if item is None:
                         raise KeyError('This hand-over was already collected.')
                     return self.send(200, item, 'application/json; charset=utf-8')
+                if route == '/api/naming/labels':
+                    with labels_lock:
+                        return self.send(200, labels_read())
                 if route == '/api/roms':
                     return self.send(200, finder.scan(refresh='refresh' in parse_qs(urlparse(self.path).query)))
                 if route.startswith('/api/roms/'):
@@ -124,11 +155,15 @@ def handler_for(projects, default, source_root=ROOT, finder=None, private_data=F
                     # The window's icon (the Studio mark); app windows and tabs show it beside the page title.
                     icon = source_root / 'cps3_studio' / 'icon.svg'
                     return self.send(200, icon.read_bytes(), 'image/svg+xml') if icon.is_file() else self.send(204, b'', 'image/x-icon')
-                if route in ('/music_editor/data/pack.js', '/music_editor/data/library.js'):
-                    # The owner's own workspace keeps a prepared sound pack and his arrangements there; a package has none.
+                if route in ('/music_editor/data/pack.js', '/music_editor/data/library.js', '/music_editor/data/music_index.js') or \
+                        re.fullmatch(r'/music_editor/data/music/[0-9a-f]{16}\.js', route):
+                    # The owner's own workspace keeps a prepared sound pack, his arrangements and the list of every music
+                    # project in the workspace there (music_editor/style/music_index.js); a package has none.
                     data = source_root / route.lstrip('/')
                     if private_data and data.is_file():
                         return self.send_file(data, 'text/javascript; charset=utf-8')
+                    if route.startswith('/music_editor/data/music/'):
+                        raise KeyError('Not found')
                     return self.send(200, b'/* Use the locally imported ROM. */\n', 'text/javascript')
                 if route == '/api/character-projects':
                     rows = []
@@ -186,6 +221,27 @@ def handler_for(projects, default, source_root=ROOT, finder=None, private_data=F
                 return self.send(403, {'error': 'Open this local Studio to save.'})
             try:
                 route = unquote(urlparse(self.path).path)
+                if route == '/api/naming/labels':
+                    if self.headers.get('X-Studio-Request') != '1':
+                        return self.send(403, {'error': 'Open the Sound names page of this Studio to save.'})
+                    size = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < size < 200_000:
+                        raise ValueError('Invalid request size.')
+                    req = json.loads(self.rfile.read(size))
+                    key, label = req.get('key'), req.get('label')
+                    if not isinstance(key, str) or not re.fullmatch(r'\d{1,2}:\d{1,3}', key):
+                        raise ValueError('Unknown sound.')
+                    with labels_lock:
+                        data = labels_read()
+                        if label is None:
+                            data['labels'].pop(key, None)
+                        else:
+                            allowed = {'name', 'description', 'family', 'role', 'status', 'note', 'at', 'was'}
+                            if not isinstance(label, dict) or set(label) - allowed:
+                                raise ValueError('Unknown label fields.')
+                            data['labels'][key] = label
+                        labels_write(data)
+                        return self.send(200, labels_read())
                 if route.startswith('/api/roms/') or route == '/api/shutdown':
                     # A custom header: pages of another origin cannot send it without a preflight this server refuses.
                     if self.headers.get('X-Studio-Request') != '1':

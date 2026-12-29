@@ -127,10 +127,15 @@ for (const n of [1, 8, 32, 127]) {
 /* ---- instruments: a bank in the cave, a sample view, the envelope ------------------------------- */
 {
   const data = Data.load(e0, pack.names);
-  check(Array.from({ length: 16 }, (_, b) => e0.rom32(BANKS + 4 * b)).every((p) => p >= 0x06788040 && p < SAMPLES), 'all 16 bank pointers are set');
-  for (let b = 8; b <= 14; b++) { const p = e0.rom32(BANKS + 4 * b); let zero = true; for (let i = 0; i < 256; i++) if (e0.rom8(p + i)) zero = false; check(zero && data.banks[b].filter(Boolean).length === 0, `bank ${b}: an empty program table (256 zero bytes at ${p.toString(16)})`); }
+  /* an instrument set added to the pack (js/engine.js addKits: today the guitar set, table 9) is not the ROM's: its table is
+   * checked to be exactly the set's, and the ROM's own tables and sample entries stay as Capcom left them */
+  const added = e0.kits || [], addedAt = (b) => added.find((k) => k.table === b), addedEntries = added.reduce((n, k) => n + k.entries.length, 0);
+  const kitOf = (b) => addedAt(b) && (globalThis.SF3_KITS || []).find((k) => k.id === addedAt(b).id);
+  check(Array.from({ length: 16 }, (_, b) => e0.rom32(BANKS + 4 * b)).every((p, b) => (p >= 0x06788040 && p < SAMPLES) || (kitOf(b) && p === kitOf(b).tableAt)), 'all 16 bank pointers are set (an added set\'s at its game address)');
+  for (let b = 8; b <= 14; b++) { if (addedAt(b)) { const p = e0.rom32(BANKS + 4 * b), want = kitOf(b); let same = true; for (let i = 0; i < 256; i++) if (e0.rom8(p + i) !== Buffer.from(want.tableB64, 'base64')[i]) same = false; check(same && data.banks[b].filter(Boolean).length === Object.keys(want.programs).length, `bank ${b}: the added set's table, byte for byte (${want.title})`); continue; } const p = e0.rom32(BANKS + 4 * b); let zero = true; for (let i = 0; i < 256; i++) if (e0.rom8(p + i)) zero = false; check(zero && data.banks[b].filter(Boolean).length === 0, `bank ${b}: an empty program table (256 zero bytes at ${p.toString(16)})`); }
   let freeSlots = 0; for (let i = 0; i < 768; i++) if (e0.rom32(SAMPLES + 16 * i) === 0 && e0.rom32(SAMPLES + 16 * i + 8) === 0) freeSlots++;
-  check(freeSlots === 35 && data.samples.filter(Boolean).length === 733, 'sample table: 733 of 768 entries used');
+  check(freeSlots === 35 - addedEntries && data.samples.filter(Boolean).length === 733 + addedEntries && data.samples.slice(0, 733).every(Boolean) && added.every((k) => k.entries.every((x) => x.index >= 733 && data.samples[x.index])),
+    `sample table: Capcom's 733 of 768 entries used${addedEntries ? `, plus ${addedEntries} of an added set in the free ones` : ''}`);
   check(data.banks[0].every((p) => !p || p.regions.every((r) => r.envelope.slice(0, 2).every((v) => v <= 63) && r.envelope[3] <= 63 && r.envelope[4] <= 63)), 'envelope rates in bank 0 are 0..63');
 
   const CAVE = 0x067F0000, VIEW = CAVE + 0x1000, index = (VIEW - SAMPLES) / 16, src = data.samples[102];

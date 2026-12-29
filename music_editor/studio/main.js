@@ -58,7 +58,7 @@
     $('game-check').onclick = () => K.run('mix.check');
     S.state.on('project', renderProject); S.state.on('saved', renderProject); S.state.on('transport', renderTransport);
     window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', async e => { e.preventDefault(); try { const files = [...e.dataTransfer.files]; if (files.some(f => /\.zip$/i.test(f.name))) await boot(await CPS3Studio.importZips(files)); else { for (const f of files) await S.state.open(f); S.showView('compose'); } } catch (error) { K.toast(error.message, { kind: 'bad' }); } });
-    CPS3Studio.register({ id: 'music', title: 'Music', icon: 'note', fallback: 'original', fallbackNote: 'Music uses the original game’s sounds.', mount() {}, unmount() { T.stop(); } }); CPS3Studio.mount($('studio-app'));
+    CPS3Studio.register({ id: 'music', title: 'Music', icon: 'note', sources: '*', mount() {}, unmount() { T.stop(); } }); CPS3Studio.mount($('studio-app'));
     const pack = await CPS3Studio.loadPack(); if (pack) await boot(pack); else { K.status(''); CPS3Studio.welcome($('workspace'), boot); }
   }
   document.addEventListener('DOMContentLoaded', () => start().catch(e => { K.status(e.message); if (location.hash.includes('selftest')) { const out = el('pre', { id: 'selftest' }, `FAIL boot: ${e.stack}\nselftest: 0 checks, 1 failures`); document.body.append(out); } else K.toast(e.message, { kind: 'bad' }); }));

@@ -43,7 +43,7 @@
     if (cache && cache.catalog === c) return cache.list;
     const list = Object.keys(c.programs).map(key => {
       const p = c.programs[key], pieces = [...new Set(p.usage.pieces.map(code => baseName(pieceName(code))))];
-      return { key, p, music: p.bank === 0, pieces, fixed: [p.name, p.description, ...(p.aliases || []), p.family, p.role, 'bank ' + p.bank, 'program ' + p.program, p.bank ? 'effect' : '', ...pieces].join(' ').toLowerCase() };
+      return { key, p, music: p.bank === 0, pieces, fixed: [p.name, p.description, ...(p.aliases || []), p.family, p.role, 'bank ' + p.bank, 'program ' + p.program, p.added ? 'guitar ' + p.added.title.toLowerCase() + ' new' : p.bank ? 'effect' : '', ...pieces].join(' ').toLowerCase() };
     });
     list.sort((x, y) => x.p.bank - y.p.bank || x.p.program - y.p.program);
     cache = { catalog: c, list, map: new Map(list.map(e => [e.key, e])) };
@@ -108,7 +108,10 @@
   function facts(en) {
     const p = en.p, u = p.usage, paras = [[], [], []], zone = p.zones[mainZone(p)];
     const say = (i, ...parts) => { if (paras[i].length) paras[i].push(' '); paras[i].push(...parts); };
-    if (p.bank !== 0) {
+    if (p.added) {
+      say(0, `${p.added.title}: in ${p.added.where}. A song that uses it needs that update.`);
+      say(0, p.added.credit + '.');
+    } else if (p.bank !== 0) {
       say(0, 'A sound effect used as an instrument. It lasts ', num(secs(p.tone.seconds || zone.seconds)), p.sustained ? ' and repeats while a note is held.' : ' and plays once.');
       say(0, 'Capcom’s music never plays it; the game uses these for hits, voices and other effects.');
     } else {
@@ -130,7 +133,7 @@
       const lf = p.sustained ? loopFacts(p, zone.sample) : null;
       if (p.sustained && lf) say(2, 'It keeps sounding while a note is held. Its loop lasts ', num(secs(lf.loop)), lf.loop < 0.5 ? ', so when a note ends the sound stops within that time.' : ', so the end of a note fades out properly.');
       else if (p.sustained) say(2, 'It keeps sounding while a note is held.');
-      else if (p.bank === 0) say(2, 'It plays once and fades by itself in about ', num(secs(p.tone.seconds || zone.seconds)), '.');
+      else if (p.bank === 0 || p.added) say(2, 'It plays once and fades by itself in about ', num(secs(p.tone.seconds || zone.seconds)), '.');
       const t = tuning(p);
       if (t && t.kind === 'unsure') say(2, 'Its pitch could not be measured reliably, so the Studio leaves it as it is.');
       else if (t && t.kind !== 'ok') say(2, 'It plays ', num(Math.abs(Math.round(p.tuningCents))), ' cents', p.tuningCents > 0 ? ' sharp' : ' flat', t.kind === 'fixed' ? ' of its key. Keep instruments in tune corrects it.' : ' of its key. Keep instruments in tune would correct it.');
@@ -382,7 +385,7 @@
   function cardTags(en) {
     const p = en.p, tags = [kindTag(p)];
     if (p.kit) tags.push(tag(`${p.keys.length} keys`)); else if (p.zones.length > 1) tags.push(tag(`${p.zones.length} zones`));
-    else if (p.bank !== 0) tags.push(tag(secs(p.tone.seconds || p.zones[0].seconds)));
+    else if (p.bank !== 0 && !p.added) tags.push(tag(secs(p.tone.seconds || p.zones[0].seconds)));
     if (p.kit && p.tempo) tags.push(tag(`${Math.round(p.tempo)} BPM`));
     else { const t = tuning(p); if (t) tags.push(tag(t.label, t.cls, t.tip)); }
     return tags;
@@ -403,7 +406,7 @@
         el('div.sn-top', null, el('b.sn-name', null, name), parts.length ? el('span.sn-used', { 'data-tip': `In this song|${joinWords(parts.slice(0, 3).map(x => x.name))}${parts.length > 3 ? ` and ${parts.length - 3} more` : ''} play${parts.length === 1 ? 's' : ''} it.` }, K.icon('check')) : null, el('span.num.sn-no', null, programNumber(p))),
         el('div.sn-tags', null, ...cardTags(en)),
         rangeBar(p),
-        el('div.sn-foot.num', null, el('span', null, foot), el('span', null, count ? plural(count, 'piece') : p.bank === 0 ? 'unused' : 'effect'))));
+        el('div.sn-foot.num', null, el('span', null, foot), el('span', null, count ? plural(count, 'piece') : p.added ? p.added.title : p.bank === 0 ? 'unused' : 'effect'))));
     return node;
   }
 
@@ -457,8 +460,11 @@
     const all = entries(), used = usedMap();
     return [{ id: 'music', label: 'All music', icon: 'sounds', count: all.filter(e => e.music).length, tip: 'All music|The 59 instruments Capcom’s music can play.' },
       { id: 'song', label: 'In this song', icon: 'note', count: [...used.keys()].filter(k => entry(k)).length, tip: 'In this song|The instruments your parts use now.' }, { sep: true },
-      ...catalog().families.map(f => ({ id: 'fam:' + f, label: f, dot: FAMILY_ROLE[f] || 'fx', count: all.filter(e => e.p.family === f).length,
-        tip: f === 'Effects & voices' ? 'Effects and voices|The game’s own sound effects and voices. They play as instruments too.' : `${f}|${all.filter(e => e.p.family === f).length} of the game’s instruments.` })), { sep: true },
+      ...catalog().families.map(f => { const added = (all.find(e => e.p.family === f && e.p.added) || {}).p;
+        return { id: 'fam:' + f, label: f, dot: FAMILY_ROLE[f] || (added ? added.role : 'fx'), count: all.filter(e => e.p.family === f).length,
+          tip: f === 'Effects & voices' ? 'Effects and voices|The game’s own sound effects and voices. They play as instruments too.'
+            : added ? `${f}|The ${added.added.title.toLowerCase()}: ${all.filter(e => e.p.family === f).length} instruments, in ${added.added.where}.`
+            : `${f}|${all.filter(e => e.p.family === f).length} of the game’s instruments.` }; }), { sep: true },
       { id: 'mine', label: 'My instruments', icon: 'piano', tip: 'My instruments|Instruments you build from the game’s own sounds.' }];
   }
   function renderRail() {
@@ -534,10 +540,11 @@
     const newBtn = K.bind(el('button.btn', { type: 'button' }, K.icon('plus'), 'New part with this'), 'sounds.new');
     const label = (p.sure ? [tag('Named by ear', 'good', 'Named by ear|The Studio’s author judged this sound by ear and named it.')] : []);
     return el('section.group.sn-headblock', { style: { '--c': c } },
-      el('div.sn-head', null, el('span.sn-swatch'), input, el('span.tag.num', { 'data-tip': 'Program|The instrument’s number in the game’s sound set.' }, p.bank === 0 ? 'Program ' + p.program : 'Effect ' + programNumber(p))),
+      el('div.sn-head', null, el('span.sn-swatch'), input, el('span.tag.num', { 'data-tip': 'Program|The instrument’s number in the game’s sound set.' }, p.bank === 0 ? 'Program ' + p.program : (p.added ? 'Program ' : 'Effect ') + programNumber(p))),
       el('p.hint.sn-desc', null, p.description),
-      el('p.hint.sn-identity', null, `${p.bank === 0 ? 'Music' : 'Effects'} set ${p.bank}, program ${p.program} · Arrangement role: ${p.role}. ` + (p.sure ? 'Timbre named by listening.' : 'Descriptive label; audition to identify the instrument.')),
-      el('div.sn-tags', null, ...[kindTag(p), p.bank !== 0 ? tag('Sound effect', '', 'Sound effect|A sound effect used as an instrument.') : null, p.kit ? tag(`${p.keys.length} keys`) : p.zones.length > 1 ? tag(`${p.zones.length} zones`) : null,
+      el('p.hint.sn-identity', null, p.added ? `${p.added.title} (instrument table ${p.bank}), program ${p.program} · Arrangement role: ${p.role}. Named after its recordings.`
+        : `${p.bank === 0 ? 'Music' : 'Effects'} set ${p.bank}, program ${p.program} · Arrangement role: ${p.role}. ` + (p.sure ? 'Timbre named by listening.' : 'Descriptive label; audition to identify the instrument.')),
+      el('div.sn-tags', null, ...[kindTag(p), p.added ? tag('Next update', 'good', 'Next update|In ' + p.added.where + '.') : p.bank !== 0 ? tag('Sound effect', '', 'Sound effect|A sound effect used as an instrument.') : null, p.kit ? tag(`${p.keys.length} keys`) : p.zones.length > 1 ? tag(`${p.zones.length} zones`) : null,
         p.kit && p.tempo ? tag(`${Math.round(p.tempo)} BPM`) : (() => { const t = tuning(p); return t ? tag(t.label, t.cls, t.tip) : null; })(), ...label].filter(Boolean)),
       el('div.sn-actions', null, hearBtn, use, newBtn));
   }
@@ -781,7 +788,7 @@
     const params = new URLSearchParams(location.hash.slice(1)), part = selectedPart(), partKey = part ? part.bank + ':' + part.program : null;
     let key = params.get('instrument');
     if (!key || !entry(key)) key = memory.key && memory.sig === signature() && entry(memory.key) ? memory.key : partKey && entry(partKey) ? partKey : '0:20';
-    const en = entry(key); V.sel = key; V.zone = mainZone(en.p); V.category = en.music ? 'fam:' + en.p.family : 'fam:Effects & voices';
+    const en = entry(key); V.sel = key; V.zone = mainZone(en.p); V.category = en.music || en.p.added ? 'fam:' + en.p.family : 'fam:Effects & voices';   // an added set's instrument opens in its family
     V.oct = Math.max(OCTAVE_MIN, Math.min(OCTAVE_MAX, Math.floor(usualNote(en) / 12) * 12));
     refreshList(); ensureVisible(key); renderDetail();
     V.offs = [ctx.on('project', () => { if (V) refreshAll(); }), ctx.on('selection', () => { if (V) renderDetail(); }), ctx.on('transport', refreshLive)];
@@ -841,12 +848,12 @@
   });
   S.test('sounds', 'the families add up and the game’s sound effects are there to browse', () => {
     fresh(); const cats = [...document.querySelectorAll('.sn-cat')].map(b => b.dataset.cat); a(['music', 'song', 'mine'].every(c => cats.includes(c)) && S.state.catalog.families.every(f => cats.includes('fam:' + f)), 'categories ' + cats);
-    Z.category('fam:Effects & voices'); a(Z.list().length === 573); a(Z.entries().filter(e => e.music).length + 573 === Z.entries().length);
-    let total = 0; for (const f of S.state.catalog.families.filter(x => x !== 'Effects & voices')) { Z.category('fam:' + f); total += Z.list().length; } a(total === 59, 'families hold ' + total);
+    Z.category('fam:Effects & voices'); a(Z.list().length === 573); const addedN = Z.entries().filter(e => e.p.added).length; a(Z.entries().filter(e => e.music).length + 573 + addedN === Z.entries().length);
+    let total = 0; for (const f of S.state.catalog.families.filter(x => x !== 'Effects & voices')) { Z.category('fam:' + f); total += Z.list().filter(k => !S.state.catalog.programs[k].added).length; } a(total === 59, 'families hold ' + total);   // the owner may put a Capcom sound in an added set's family
     Z.category('music'); a(document.querySelectorAll('.sn-card').length > 0 && document.querySelectorAll('.sn-card').length < 59 + 1);
   });
   S.test('sounds', 'search finds a sound by name, number, family and piece', () => {
-    const V = fresh(); a(Z.search('bell').some(e => e.key === '0:60'), 'by name'); a(Z.search('60').some(e => e.key === '0:60'), 'by number');
+    const V = fresh(); a(Z.search(S.state.catalog.programs['0:60'].name.toLowerCase()).some(e => e.key === '0:60'), 'by name');   a(Z.search('60').some(e => e.key === '0:60'), 'by number');
     const leads = Z.search('leads'); a(leads.length >= 4 && leads.some(e => e.p.family === 'Leads'), 'by family');
     const makoto = Z.search('Makoto'); a(makoto.length > 0 && makoto.every(e => e.p.usage.pieces.some(c => /makoto/i.test(S.data.songs.find(s => s.code === c).name))), 'by piece');
     V.search.value = 'makoto'; V.search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -918,14 +925,15 @@
   S.test('sounds', 'a rename is kept in the song and in preferences, and follows into new songs', () => {
     const old = K.pref('music.names', null); K.pref.del('music.names');
     try {
+      const own = S.state.catalog.programs['0:20'].name;   // the catalog's name, custom label if set
       fresh('0:20'); Z.rename('0:20', 'Rubber bass');
       a(S.state.project.names['0:20'] === 'Rubber bass' && K.pref('music.names', {})['0:20'] === 'Rubber bass', 'both places');
       a(Z.nameOf('0:20') === 'Rubber bass' && SF3Catalog.nameOf(S.state.catalog, 0, 20, S.state.project.names) === 'Rubber bass', 'Compose reads it too');
       a(document.querySelector('.sn-head input').value === 'Rubber bass' && document.querySelector('.sn-card[data-key="0:20"] .sn-name').textContent === 'Rubber bass', 'shown');
       S.state.newProject(S.demo()); S.showView('compose'); S.showView('sounds');
       a(S.state.project.names['0:20'] === 'Rubber bass', 'the new song uses the name, so Compose shows it');
-      Z.rename('0:20', ''); a(!S.state.project.names['0:20'] && !K.pref('music.names', {})['0:20'] && Z.nameOf('0:20') === 'Main bass', 'cleared');
-      Z.rename('0:20', 'Main bass'); a(!S.state.project.names['0:20'], 'the catalog’s own name is not stored');
+      Z.rename('0:20', ''); a(!S.state.project.names['0:20'] && !K.pref('music.names', {})['0:20'] && Z.nameOf('0:20') === own, 'cleared');
+      Z.rename('0:20', own); a(!S.state.project.names['0:20'], 'the catalog’s own name is not stored');
     } finally { if (old) K.pref.set('music.names', old); else K.pref.del('music.names'); }
   });
   S.test('sounds', 'a break kit shows every bar Capcom wrote and compares its tempo with the song’s', () => {

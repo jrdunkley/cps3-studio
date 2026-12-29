@@ -43,7 +43,7 @@ const FAMILIES = ['Drums', 'Bass', 'Keys & plucks', 'Pads & strings', 'Leads', '
 const ROLES = ['drums', 'perc', 'bass', 'chords', 'pad', 'lead', 'arp', 'fx'];
 const KEY_ROLES = ['kick', 'snare', 'hat', 'slice', 'tom', 'clap', 'crash', 'ride', 'perc', 'bell', 'boom', 'loop', 'beat', 'hit', 'voice'];
 const BREAK_KITS = [0, 1, 2, 3, 4, 10, 11, 12, 13];
-const SHARED_FIVE = [19, 46, 57, 58, 60];                       // judged by ear by the project's owner (wp A5)
+const BY_EAR = [18, 19, 20, 22, 23, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 57, 58, 59, 60, 61, 62];  // named by ear by the project's owner (Sound names page 12-06)
 const sha = (a) => crypto.createHash('sha256').update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)).digest('hex');
 const median = (xs) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)] : null);
 const quantile = (xs, f) => { const s = xs.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
@@ -58,17 +58,19 @@ const timed = (fn) => {
   const c0 = process.cpuUsage(), t0 = process.hrtime.bigint(), result = fn(), c1 = process.cpuUsage(c0);
   return { result, wall: Number(process.hrtime.bigint() - t0) / 1e6, cpu: (c1.user + c1.system) / 1e3 };
 };
-const run1 = timed(() => Catalog.build(engine, data)), catalog = run1.result, ms1 = run1.wall;
+/* The Studio's own catalog: custom sound labels (naming/labels.js) are applied on top and checked apart, below. */
+const OWN = { labels: null };
+const run1 = timed(() => Catalog.build(engine, data, OWN)), catalog = run1.result, ms1 = run1.wall;
 const second = G.loadData();
-const run2 = timed(() => Catalog.build(second.engine, second.data)), catalog2 = run2.result, ms2 = run2.wall;
+const run2 = timed(() => Catalog.build(second.engine, second.data, OWN)), catalog2 = run2.result, ms2 = run2.wall;
 const text = JSON.stringify(catalog);
 check(text === JSON.stringify(catalog2), 'identical output on two runs (two fresh engines)');
-check(text === JSON.stringify(Catalog.build(engine, data)), 'identical output when built again from the same engine and data');
+check(text === JSON.stringify(Catalog.build(engine, data, OWN)), 'identical output when built again from the same engine and data');
 /* buildAsync (for the browser's cold start): the same catalog, with progress, yielding between steps */
 const asyncCheck = (async () => {
   if (typeof Catalog.buildAsync !== 'function') { check(false, 'SF3Catalog.buildAsync exists'); return; }
   const seen = [];
-  const got = await Catalog.buildAsync(engine, data, { onProgress: (p) => seen.push(p), every: 3 });
+  const got = await Catalog.buildAsync(engine, data, { onProgress: (p) => seen.push(p), every: 3, labels: null });
   check(text === JSON.stringify(got), 'buildAsync gives exactly what build gives');
   const last = seen[seen.length - 1] || {};
   check(seen.length > 600 && seen[0].stage === 'pieces' && last.stage === 'programs' && last.done === last.total, `buildAsync reports progress (${seen.length} steps, pieces then programs)`);
@@ -80,15 +82,28 @@ check(Math.min(run1.cpu, run2.cpu) < 1500, `build takes under 1.5 s (Node: ${ms1
 const source = fs.readFileSync(path.join(G.root, 'js', 'catalog.js'), 'utf8');
 check(!/\brequire\(\s*['"](fs|path|os|child_process)['"]/.test(source) && !/\bdocument\./.test(source) && !/\bwindow\./.test(source) && !/Math\.random|Date\.now|new Date|performance\./.test(source) && !/run[\\/]music_editor|data[\\/]pack/.test(source),
   'catalog.js is headless: no fs, window, document, clock, random or private music data path in the source');
+{ /* custom sound labels: name, family, role and description win; the Studio's name stays searchable; an unknown family or role is ignored */
+  const own = JSON.parse(text), o = Catalog.applyLabels(own, { revision: 'test', labels: { '0:20': { name: 'Round test bass', description: 'A test bass.', family: 'Keys & plucks', role: 'chords', status: 'renamed' }, '0:21': { name: 'X', family: 'Nope', role: 'nope', status: 'unsure' } } }), p = o.programs['0:20'], q = o.programs['0:21'];
+  check(o.labels === 'test' && p.name === 'Round test bass' && p.aliases.includes(Catalog.NAMES[20][0]) && p.description === 'A test bass.' && p.family === 'Keys & plucks' && p.role === 'chords' && p.owner.studio.name === Catalog.NAMES[20][0] &&
+    q.name === 'X' && q.family === catalog.programs['0:21'].family && q.role === catalog.programs['0:21'].role && q.sure === false, "custom sound labels apply over the Studio's (applyLabels)");
+}
 check(typeof Catalog.build === 'function' && typeof Catalog.suggest === 'function' && Catalog.NAMES && typeof Catalog.NAMES === 'object', 'SF3Catalog exposes build, suggest and NAMES');
-check(same(catalog.families, FAMILIES), 'families are the seven the plan lists, in order');
+/* instrument sets added to the pack (js/engine.js addKits; today the guitar set, table 9) are not Capcom's: their family
+   goes right after Leads and their programs are checked apart from the ROM's own */
+/* (a set's program may join one of Capcom's families: the room's drum kit is Drums, its bass Bass) */
+const addedFams = [...new Set(Object.values(catalog.programs).filter((p) => p.added).map((p) => p.family))].filter((f) => !FAMILIES.includes(f));
+check(same(catalog.families.filter((f) => !addedFams.includes(f)), FAMILIES) && same(catalog.families.slice(FAMILIES.indexOf('Leads') + 1, FAMILIES.indexOf('Leads') + 1 + addedFams.length), addedFams),
+  'families are the seven the plan lists, in order (an added set\'s family right after Leads)');
 
 /* ---- 2. programs, names, zones ---------------------------------------------------------------------- */
 const keys = Object.keys(catalog.programs);
 const expectedKeys = [];
 data.banks.forEach((programs, b) => programs.forEach((p) => { if (p) expectedKeys.push(`${b}:${p.program}`); }));
 check(same(keys, expectedKeys), `programs are every non-empty program of the ROM's banks in order, keyed 'bank:program' (${keys.length}: ${expectedKeys.length} expected)`);
-const bank0 = keys.filter((k) => k.startsWith('0:')), effects = keys.filter((k) => !k.startsWith('0:'));
+const added = keys.filter((k) => catalog.programs[k].added), bank0 = keys.filter((k) => k.startsWith('0:')), effects = keys.filter((k) => !k.startsWith('0:') && !catalog.programs[k].added);
+check(added.every((k) => { const p = catalog.programs[k], kit = (engine.kits || []).find((s) => s.id === p.added.id); return kit && p.bank === kit.table && p.family === (kit.programs[p.program].family || kit.family) && p.role === kit.programs[p.program].role && p.name === kit.programs[p.program].name && p.added.credit && p.added.where; })
+  && (engine.kits || []).every((s) => added.filter((k) => catalog.programs[k].added.id === s.id).length === Object.keys(s.programs).length),
+  `an added set's programs are exactly its own, with its names, family, role, credit and where it is (${added.length})`);
 check(bank0.length === 59, `59 bank-0 programs (${bank0.length})`);
 check(effects.length === 573 && effects.every((k) => [1, 2, 3, 4, 5, 6, 7, 15].includes(+k.split(':')[0])), `573 effect and voice programs, all in banks 1-7 and 15 (${effects.length})`);
 const kits0 = bank0.filter((k) => catalog.programs[k].kit).map((k) => catalog.programs[k].program);
@@ -110,7 +125,7 @@ const NAMES = Catalog.NAMES;
 check(same(Object.keys(NAMES).map(Number).sort((a, b) => a - b), data.banks[0].filter(Boolean).map((p) => p.program)), 'NAMES has an entry for each of the 59 bank-0 programs and nothing else');
 check(Object.values(NAMES).every((n) => Array.isArray(n) && typeof n[0] === 'string' && n[0].trim() && typeof n[1] === 'string' && /\.$/.test(n[1].trim()) && !plain.test(n[1])),
   'each NAMES entry is [short name, one plain sentence ending in a full stop, sure?]');
-check(same(Object.keys(NAMES).filter((p) => NAMES[p][2] === true).map(Number).sort((a, b) => a - b), SHARED_FIVE), `sure: true only on 19 slap bass, 46 strings, 57 deep pad, 58 harpsichord-like, 60 bell`);
+check(same(Object.keys(NAMES).filter((p) => NAMES[p][2] === true).map(Number).sort((a, b) => a - b), BY_EAR), 'sure: true only on the 23 programs the owner named by ear (18-20, 22, 23, 37-48, 57-62)');
 check(bank0.every((k) => catalog.programs[k].name === NAMES[catalog.programs[k].program][0] && catalog.programs[k].sure === (NAMES[catalog.programs[k].program][2] === true)), 'bank-0 names and sure flags come from NAMES');
 check(typeof Catalog.nameOf === 'function' && Catalog.nameOf(catalog, 0, 20, { '0:20': 'Deep bass' }) === 'Deep bass' && Catalog.nameOf(catalog, 0, 20, {}) === NAMES[20][0] && Catalog.nameOf(catalog, 0, 20, null) === NAMES[20][0] &&
   Catalog.nameOf(catalog, 3, 17, { '0:20': 'Deep bass' }) === catalog.programs['3:17'].name, "the user's own names win (SF3Catalog.nameOf)");

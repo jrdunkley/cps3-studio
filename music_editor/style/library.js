@@ -31,6 +31,15 @@ function write() {
     }
   }
   const out = path.join(root, 'data', 'library.js');
+  /* An arrangement whose file has since gone (a pruned run folder) stays listed from the last list: that list
+   * may hold its only copy. */
+  try {
+    const g = {}; new Function('window', fs.readFileSync(out, 'utf8'))(g);
+    for (const old of g.SF3_LIBRARY || []) {
+      const from = FOLDERS.find((f) => f.folder === old.folder);
+      if (!items.some((x) => x.folder === old.folder && x.file === old.file) && (!from || !fs.existsSync(path.join(from.dir, old.file)))) items.push(old);
+    }
+  } catch (e) { /* no earlier list */ }
   fs.writeFileSync(out, '/* Made by style/library.js: arrangements for the editor\'s list. Private like the rest of data/. */\n' +
     `(function (g) { g.SF3_LIBRARY = ${JSON.stringify(items)}; })(typeof window !== "undefined" ? window : globalThis);\n`);
   return { out, count: items.length };

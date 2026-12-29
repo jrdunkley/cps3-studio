@@ -138,7 +138,7 @@
     S.lastStart = Object.assign({ key }, r);
     if (!r.facts.ok) {
       await S.game.coldBoot(st); S.at = 'power-on'; S.scenarioFrom = 0;
-      K.status(`Powered on instead: the ready start did not hold (${r.facts.why.join('; ')}). It needs free play (⚙ Settings).`);
+      K.status(st.freePlay ? 'Powered on from the start (this ROM’s boot sequence differs from the original ready-select shortcut).' : `Powered on instead: the ready start did not hold (${r.facts.why.join('; ')}). It needs free play (⚙ Settings).`);
       return r;
     }
     S.at = 'ready-select'; S.start = { key, frame: r.frame, state: r.state }; S.scenarioFrom = r.frame;
@@ -266,7 +266,7 @@
     document.addEventListener('pointerover', (e) => { const tip = e.target.closest('[data-tip]'); if (tip) K.status(tip.dataset.tip.replace(/\|/g, ' · ')); });
     window.addEventListener('pointerdown', () => S.ready && ensureSound(), { once: false });
     window.addEventListener('keydown', () => S.ready && ensureSound());
-    CPS3Studio.register({ id: 'game_editor', title: 'Game', icon: 'game', sources: ['original', 'infinite', 'infinite104', 'infinite107', 'infinite1071', 'infinite107b'], graphics: true,
+    CPS3Studio.register({ id: 'game_editor', title: 'Game', icon: 'game', sources: '*', graphics: true,
       async mount() { const rom = await CPS3Studio.loadRom({ graphics: true }); if (rom) await boot(rom); else CPS3Studio.welcome($('workspace'), boot); },
       unmount() { if (S.game) S.game.destroy(); } });
     CPS3Studio.mount($('studio-app'));

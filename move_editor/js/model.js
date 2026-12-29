@@ -23,9 +23,18 @@
   function write(program,address,f,value){const r=range(f);if(!Number.isSafeInteger(value)||value<r.min||value>r.max)throw new Error(label(f.name)+' must be a whole number from '+r.min+' to '+r.max+'.');let word=0,at=address-BASE+f.offset;for(let i=0;i<f.width;i++)word=word*256+program[at+i];const width=2**f.bits,shift=2**f.shift,old=Math.floor(word/shift)%width;word+=(value<0?value+width:value)*shift-old*shift;for(let i=f.width-1;i>=0;i--){program[at+i]=word%256;word=Math.floor(word/256);}}
   class Model{
     constructor(program,source){if(!(program instanceof Uint8Array)||program.length!==0x1000000)throw new Error('Load a complete program image.');this.base=program;this.program=program.slice();this.source=source;this.characters=Anim.characters(program);this.cache=new Map();this.targets=new Map();this.edits=new Map();}
-    section(character,name){const b=Schema.bounds.find(b=>b[0]===character&&b[1]===name);if(!b||this.characters[character]?.roots[name]!==b[2])throw new Error('This table has moved outside the reviewed layout.');return {address:b[2],end:b[3],size:b[3]-b[2]};}
+    section(character,name){
+      const root=this.characters[character]?.roots[name];
+      const b=Schema.bounds.find(b=>b[0]===character&&b[1]===name);
+      if(b&&root===b[2])return {address:b[2],end:b[3],size:b[3]-b[2]};
+      if(root>=BASE&&root<BASE+this.base.length){
+        const end=(b&&b[3]>root)?b[3]:BASE+this.base.length;
+        return {address:root,end,size:end-root};
+      }
+      throw new Error('This table has moved outside the program image.');
+    }
     moves(character){if(!this.cache.has(character)){const list=Anim.animations(this.base,character).map(a=>{this.section(character,a.section);const records=Names.records(a).filter(r=>r.type!=='unknown').map(r=>this.target({character,section:a.section,address:r.address,size:a.stride,kind:r.type,opcode:r.opcode,record:r.recordNumber,stream:a.address}));return {...a,id:character+':'+a.section+':'+a.slot,records};});this.cache.set(character,list);}return this.cache.get(character);}
-    target(spec){const key=spec.character+':'+spec.section+':'+spec.address;let t=this.targets.get(key);if(!t){const b=this.section(spec.character,spec.section);if(spec.address<b.address||spec.address+spec.size>b.end)throw new Error('Record escapes its section.');t={...spec,key,fields:fields(spec.kind,spec.size,spec.opcode)};this.targets.set(key,t);}return t;}
+    target(spec){const key=spec.character+':'+spec.section+':'+spec.address;let t=this.targets.get(key);if(!t){if(spec.kind==='frame'||spec.kind==='command'){if(spec.address<BASE||spec.address+spec.size>BASE+this.base.length)throw new Error('Record escapes the program image.');}else{const b=this.section(spec.character,spec.section);if(spec.address<b.address||spec.address+spec.size>b.end)throw new Error('Record escapes its section.');}t={...spec,key,fields:fields(spec.kind,spec.size,spec.opcode)};this.targets.set(key,t);}return t;}
     table(character,section,index){const kind=tableKinds[section],size=Schema.schemas[kind]?.size,b=this.section(character,section);if(!size||!Number.isInteger(index)||index<0||(index+1)*size>b.size)throw new Error(label(section)+' record '+index+' is outside its table.');return this.target({character,section,address:b.address+index*size,size,kind,index});}
     values(t,program=this.program){return Object.fromEntries(t.fields.map(f=>[f.name,read(program,t.address,f)]));}
     field(t,name){const f=t.fields.find(f=>f.name===name);if(!f||!f.known||f.pointer||name==='opcode')throw new Error('This field is preserved by the editor.');return f;}

@@ -8,3 +8,11 @@
 .library-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-listing { max-height: 65vh; overflow: auto; font-family: var(--mono); }
 .library-versions { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.library-section { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 12px; padding: 14px 20px 10px; border-bottom: 1px solid var(--line); background: var(--bg-1); }
+.library-section b { font-size: 13px; letter-spacing: .02em; }
+.library-versions > * { flex-shrink: 0; }
+.library-version .library-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-version { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 48px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.library-versions h4 { margin: 4px 4px 6px; }
+.library-versions summary { cursor: pointer; padding: 12px 4px 8px; color: var(--ink-2); }
+.library-versions details[open] summary { border-bottom: 1px solid var(--line); }

@@ -73,15 +73,19 @@
     const catalog = S.state.catalog, key = catalog || 'none';
     if (sourceCache && sourceCache.key === key) return sourceCache;
     const rows = [], byIndex = new Map(), seen = new Set(), T = table();
+    /* the recordings of an added set, also one that only changes a table (his snare on key 38 of kits 0:5 / 0:6) */
+    const addedIdx = new Set((SF3Engine.preparePack(S.pack).kits || []).flatMap((k) => k.entries.map((e) => e.index)));
     S.data.banks.forEach((list, b) => {
       const group = b === 0 ? 'music' : 'fx';
       for (const prog of list) {
         if (!prog) continue;
         const info = catalog && catalog.programs[`${b}:${prog.program}`], name = info ? info.name : `Instrument ${prog.program}`;
+        /* an added set's recordings sit where only the Studio has them (js/engine.js addKits): not a source for new instruments */
+        if (info && info.added) continue;
         let headed = false;
         prog.live.forEach((r, zi) => {
           const s = T[r.sample];
-          if (!s || seen.has(r.sample)) return;
+          if (!s || seen.has(r.sample) || addedIdx.has(r.sample)) return;
           seen.add(r.sample);
           if (group === 'music' && !headed) { headed = true; rows.push({ kind: 'head', group, title: name, sub: info && info.kit ? 'a different sound on each key' : info && info.sustained ? 'sustains' : 'plays once' }); }
           const keyInfo = info && info.keys && info.keys.find((k) => k.sample === r.sample);
@@ -1171,7 +1175,7 @@
   const harness = () => { const wrap = document.createElement('div'); document.body.append(wrap); const ctx = { state: S.state, transport: S.transport, data: S.data, catalog: S.state.catalog, pack: S.pack, edit: S.edit, on: S.on, studio: S }; view.mount(wrap, ctx); return { wrap, done() { view.unmount(); wrap.remove(); } }; };
 
   T('the picker lists all of the game\'s sounds once, grouped', () => {
-    const src = D.sources(), n = S.data.samples.filter(Boolean).length;
+    const src = D.sources(), added = new Set((SF3Engine.preparePack(S.pack).kits || []).flatMap((k) => k.entries.map((e) => e.index))), n = S.data.samples.filter((s) => s && !added.has(s.index)).length;
     a(n === 733 && src.byIndex.size === 733 && src.rows.filter((r) => r.kind === 'row').length === 733, 'every one of the 733 sounds appears exactly once');
     a(src.rows.some((r) => r.group === 'music' && r.kind === 'head') && src.rows.some((r) => r.group === 'fx'), 'music instruments and effects are grouped');
   });

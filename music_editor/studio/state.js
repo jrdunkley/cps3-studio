@@ -58,7 +58,7 @@
     async init(pack) {
       state.source=g.CPS3Sources&&g.CPS3Studio?g.CPS3Sources.identity(g.CPS3Studio.source()):null;
       S.pack = pack; S.data = SF3Data.load(new SF3Engine.Engine(pack), pack.names);
-      const key = 'catalog:' + (pack.program_sha256 || pack.rom) + ':' + SF3Catalog.VERSION;
+      const key = 'catalog:' + (pack.program_sha256 || pack.rom) + ':' + SF3Catalog.VERSION + (SF3Engine.preparePack(pack).kitsId ? ':' + SF3Engine.preparePack(pack).kitsId : '') + (SF3Catalog.labelsRevision() ? ':names-' + SF3Catalog.labelsRevision() : '');
       state.catalog = await Kit.store.cache.get(key);
       if (!state.catalog) { state.catalog = await SF3Catalog.buildAsync(new SF3Engine.Engine(pack), S.data, { every: 12, onProgress: p => Kit.status(`Preparing instruments: ${p.done} / ${p.total}`) }); await Kit.store.cache.set(key, state.catalog); }
       if (!test && g.CPS3Workspace) {

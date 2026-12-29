@@ -1,5 +1,15 @@
 # Updates
 
+## 2026-12-29
+
+CPS3 Studio now opens **any** Street Fighter III: 3rd Strike (`sfiii3nr1`-layout) ROM — original, Super Street Fighter 3 (1.1, 1.2, and upcoming builds), earlier Infinite releases, or your own custom ROMs — without hardcoded release lockouts.
+
+- **Any-ROM selection across all four modules.** Music, Art, Moves, and Game all work on whichever ROM set you choose. Unknown or modified ROMs are registered as first-class sources keyed by their decrypted program and graphics SHA-256 fingerprints, preserving full per-ROM project isolation, exact byte-diff checks, and board-safe DMA grammar validation.
+- **Super Street Fighter 3 1.1 & 1.2 recognised.** Known labels added for Super Street Fighter 3 1.1 and 1.2 alongside all earlier releases, while any newer or custom build opens immediately without waiting for a Studio update.
+- **Music on modified & expanded ROMs.** Music now loads the active ROM directly, supports expanded sample banks (reading up to 16 MiB from SIMM3 when present, covering 1.2's 10.7 MB sample set), and maps the full program image for modified ROMs so custom sound hooks and banks play natively.
+- **Art & Moves on modified ROMs.** Art's board envelope skips repurposed cel-index slots cleanly; animation and move readers support relocated animation stream pointers; sprite replacement is enabled on any ROM with full census, envelope, and DMA grammar checks.
+- **Game boot fallback.** ROMs with custom boot sequences (such as a boot splash) fall back cleanly to power-on instead of failing ready-select.
+
 ## 2026-11-09
 
 The Studio is now on GitHub as its own files: download or clone it and open it. Nothing to build.

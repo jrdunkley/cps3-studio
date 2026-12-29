@@ -114,7 +114,7 @@
       return S.project;
     },
     async init(rom) {
-      if ((!rom.supported&&!g.CPS3Studio?.identify(rom)) || !rom.program || !rom.data) throw new Error('Art needs the complete program and graphics from a registered game source.');
+      if (!rom || !rom.program || !rom.data) throw new Error('Art needs the complete program and graphics images.');
       S.resources = new ArtCel.Resources(rom.program, rom.data);
       S.source=g.CPS3Sources.identity(rom.source||g.CPS3Studio.source());
       /* ROM identity hashes bytes directly, never interpreted as pens. */

@@ -65,16 +65,20 @@ A CPS3 emulator built into the Studio, compiled to WebAssembly from the C source
 
 Your work is kept in the browser as you go. Export a project (`.cps3project`) to keep a copy or to carry on in another browser.
 
-## Infinite
+## Supported ROMs
 
-The Studio works with the original game and with Infinite.
+CPS3 Studio works with **any** Street Fighter III: 3rd Strike (`sfiii3nr1`-layout) ROM set:
 
-- Art, Moves and Game work on **Infinite 1.07b**, the current release, in all three modes: Super SF3, 3rd Strike and 3v3. Change the mode in the Game menu.
-- Music always uses the original game's sounds.
-- Infinite's extra colours, stage colour variants and Gill's timed colours aren't listed on Infinite yet.
-- An older Infinite release is recognised, and the Studio asks you to start the Infinite client once to update it.
+- **Original 3rd Strike** (Japan 990512 NO CD rev 1: `sfiii3nr1.zip` + `sfiii3.zip`, e.g. from Fightcade).
+- **Super Street Fighter 3** (1.1, 1.2, and upcoming releases) and earlier **Infinite** releases — recognised automatically, with mode selection in the **Game** menu when mode `.nv` files are present.
+- **Any custom or modified 3rd Strike ROM** — opened directly from a folder or zip drop, keyed by its own program and data SHA-256 fingerprints so projects and browser caches stay isolated per ROM.
 
-The Studio recognises a game by its contents, not its file names. Other modified versions of the game aren't supported.
+All four modules (**Music**, **Art**, **Moves**, and **Game**) open on any valid 3rd Strike ROM:
+
+- Music reads the ROM's own sound driver, banks, and expanded sample tables directly.
+- Art edits sprites and stored character/stage colours using live ROM structure checks and board-safe DMA grammar validation; release-specific colour hooks that differ from the verified native layout are left untouched and clearly noted in Palettes.
+- Moves reads character timelines, hitboxes, and attack data (including relocated animation streams in modified ROMs).
+- Game runs your ROM in the built-in WebAssembly CPS3 emulator, falling back cleanly to power-on if a modified ROM uses a custom boot sequence.
 
 ## Good to know
 

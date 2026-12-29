@@ -43,12 +43,12 @@
   }
 
   async function fromRomSet(input, opts) {
-    const loaded = input && input.program && input.sha256 && input.user ? input : await Rom.load(input, opts);
+    const loaded = input && input.program && input.sha256 && (input.user || input.data) ? input : await Rom.load(input, opts);
     if (loaded.game !== 'sfiii3') throw new Rom.RomError(`The music tools work with Street Fighter III 3rd Strike; these files are ${loaded.title}.`);
-    if (!loaded.supported) {
-      throw new Rom.RomError(`The Studio's sound data is mapped for the Japan 990512 NO CD release (sfiii3nr1.zip); these files are ${loaded.revisionTitle}. Add sfiii3nr1.zip to use the music tools.`);
+    if (loaded.revision === 'sfiii3') {
+      throw new Rom.RomError(`The Studio's sound data is mapped for the Japan 990512 NO CD layout (sfiii3nr1.zip); these files are ${loaded.revisionTitle}. Add sfiii3nr1.zip to use the music tools.`);
     }
-    const prg = loaded.program, user = loaded.user;
+    const prg = loaded.program, user = loaded.data || loaded.user;
     const u16 = (a) => (prg[a - BASE] << 8) | prg[a - BASE + 1];
     const u32 = (a) => ((prg[a - BASE] << 24) | (prg[a - BASE + 1] << 16) | (prg[a - BASE + 2] << 8) | prg[a - BASE + 3]) >>> 0;
     if (prg.length !== 0x1000000 || u16(REQUEST_TABLE) !== REQUESTS) throw new Rom.RomError('The sound data in this program is not the data the Studio knows: the request table is not where it should be.');
@@ -57,14 +57,17 @@
       const start = u32(a), end = u32(a + 8);
       if (!(start === 0 && end === 0) && end > top) top = end;
     }
-    if (top !== SAMPLE_TOP) throw new Rom.RomError('The sound data in this program is not the data the Studio knows: the sample table ends in the wrong place.');
+    if (top < SAMPLE_TOP || top > 0x4000000) throw new Rom.RomError('The sound data in this program is not the data the Studio knows: the sample table ends in an unexpected place.');
     const size = (top + 0xFFF) & ~0xFFF;
-    if (user.length < size) throw new Rom.RomError(`The samples are incomplete: sfiii3-simm3.0 to sfiii3-simm3.3 (in sfiii3.zip) are needed; only ${loaded.userMembers} of the graphics/sound members are there.`);
+    if (user.length < size) throw new Rom.RomError(`The samples are incomplete: ${Math.ceil(size / 0x200000)} SIMM3 members (in sfiii3.zip) are needed; only ${loaded.userMembers} are loaded.`);
     const samples = new Uint8Array(size);
     for (let n = 0; n < size; n += 2) { samples[n] = user[n + 1]; samples[n + 1] = user[n]; }      /* playing order: sample n is byte (n ^ 1) */
+    const prgSlices = loaded.supported
+      ? REGIONS.map(([a, b]) => ({ addr: a, bytes: prg.slice(a - BASE, b - BASE) }))
+      : [{ addr: BASE, bytes: prg.slice() }];
     return {
       version: 2, rom: loaded.revision, program_sha256: loaded.sha256, names: names(),
-      prg: REGIONS.map(([a, b]) => ({ addr: a, bytes: prg.slice(a - BASE, b - BASE) })),
+      prg: prgSlices,
       samples, game: gameTable(),
     };
   }

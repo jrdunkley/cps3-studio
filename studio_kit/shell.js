@@ -17,7 +17,14 @@
     hint: 'The original game: drop sfiii3nr1.zip and sfiii3.zip here, or choose Fightcade’s ROMs folder.' };
   const registry = () => {
     const saved = K.pref('studio.sources', null) || {}, builtins = g.CPS3Sources?.list || [ORIGINAL], out = { ...saved };
-    for (const s of builtins) out[s.id] = { ...saved[s.id], ...s };
+    for (const s of builtins) out[s.id] = { ...saved[s.id], ...s, listed: !!(s.listed || (saved[s.id] && saved[s.id].listed)) };
+    if (g.CPS3Sources?.register) {
+      for (const s of Object.values(out)) {
+        if (s && s.custom && s.id && /^[a-z][a-z0-9_]*$/i.test(s.id) && /^[0-9a-f]{64}$/i.test(s.program || '')) {
+          try { g.CPS3Sources.register(s); } catch (e) { /* built-in or malformed */ }
+        }
+      }
+    }
     return out;
   };
   const BIOS_MEMBER = 'sfiii3_japan_nocd.29f400.u2';
@@ -58,25 +65,64 @@
     sources: registry,
     /* def: { id, title, short, store, pack, program (SHA-256 of the decrypted program), about, hint, modes: [names],
        modeOffsets: [settings-chip offsets holding the mode], folder: { marker, inner, zips, settings, settingsExt } } */
-    addSource(def) { if (!def || !def.id || def.id === 'original' || !/^[0-9a-f]{64}$/.test(def.program)) throw new Error('A source needs an id and its program SHA-256.'); K.pref.set('studio.sources', Object.assign({}, K.pref('studio.sources', null) || {}, { [def.id]: JSON.parse(JSON.stringify(def)) })); },
+    addSource(def) {
+      if (!def || !def.id || def.id === 'original' || !/^[0-9a-f]{64}$/i.test(def.program || '')) throw new Error('A source needs an id and its program SHA-256.');
+      const clean = JSON.parse(JSON.stringify(def));
+      K.pref.set('studio.sources', Object.assign({}, K.pref('studio.sources', null) || {}, { [clean.id]: clean }));
+      if (clean.custom && g.CPS3Sources?.register) { try { g.CPS3Sources.register(clean); } catch (e) { /* built-in */ } }
+      return clean;
+    },
     /* The game the person chose (every module that works on it uses it). */
     chosen() {
       const p = K.pref('studio.sources.chosen', null) || {}, reg = registry(), s = reg[p.id] || ORIGINAL, modes = s.modes || null;
       return { ...s, mode: modes && p.mode >= 0 && p.mode < modes.length ? p.mode : null, chosen: !!reg[p.id] };
     },
-    /* The game this page works on: the chosen one, except that a module made for one game only (Music works on the
-       original game's sound driver: register({ fallback: 'original', fallbackNote })) always uses that game, and says so
-       in the Game menu instead of refusing to open. */
+    /* The game this page works on: the chosen one, except that a module that explicitly declares a fallback
+       switches to it when it does not support the chosen source. */
     source() {
       const chosen = shell.chosen(), mod = shell.module(), own = mod && mod.fallback && registry()[mod.fallback];
-      if (own && !(mod.sources || ['original']).includes(chosen.id)) return { ...own, mode: null, chosen: true, instead: shell.sourceLabel(chosen) };
+      if (own && !shell.supports(mod, chosen)) return { ...own, mode: null, chosen: true, instead: shell.sourceLabel(chosen) };
       return chosen;
     },
     sourceLabel(s = shell.source()) { return s.short + (s.modes && s.mode !== null ? ' · ' + s.modes[s.mode] : ''); },
     setSource(id, mode) { const s = registry()[id]; if (!s) throw new Error('Unknown game source.'); K.pref.set('studio.sources.chosen', { id, mode: s.modes && mode >= 0 && mode < s.modes.length ? mode : null }); shell.rom = null; shell.pack = null; g.SF3_PACK = undefined; },
-    identify(rom) { return rom && Object.values(registry()).find(s => s.program === rom.sha256) || null; },
+    identify(rom, dataHash) {
+      if (!rom) return null;
+      const d = dataHash || rom.dataSha256 || null, all = Object.values(registry());
+      const matches = all.filter(s => s.program === rom.sha256);
+      if (!matches.length) return null;
+      if (d) {
+        const exact = matches.find(s => s.data === d);
+        if (exact) return exact;
+        const nodata = matches.find(s => s.custom && !s.data);
+        if (nodata) return nodata;
+        return null;
+      }
+      return matches[0];
+    },
+    /* Recognise a loaded 3rd Strike ROM or register it as a first-class custom source keyed by its real SHA-256. */
+    async ensureSource(rom, meta = {}) {
+      if (!rom || rom.game !== 'sfiii3') throw new Error('Choose a Street Fighter III 3rd Strike ROM set (sfiii3nr1.zip and sfiii3.zip).');
+      if (rom.revision === 'sfiii3') throw new Error(`These files hold ${rom.revisionTitle} (sfiii3.zip on its own), not the ${ORIGINAL.about} layout the Studio reads: add sfiii3nr1.zip as well.`);
+      const dataHash = rom.dataSha256 || (rom.data ? await Cps3Rom.sha256(rom.data) : null);
+      if (dataHash) rom.dataSha256 = dataHash;
+      let s = shell.identify(rom, dataHash);
+      if (s) {
+        let changed = false;
+        const next = { ...s };
+        if (!s.listed && s.id !== 'original') { next.listed = true; changed = true; }
+        if (s.custom && dataHash && !s.data) { next.data = dataHash; changed = true; }
+        if (s.custom && meta.hasModes && !s.modes) { next.family = 'infinite'; next.modes = ['Super SF3', '3rd Strike', '3v3']; next.modeOffsets = [37, 85]; changed = true; }
+        if (changed) s = shell.addSource(next);
+        return s;
+      }
+      const folderName = meta.folder ? String(meta.folder).replace(/[\\/]+$/, '').split(/[\\/]/).filter(p => !/^(roms?|infinite)$/i.test(p)).pop() : null;
+      const created = g.CPS3Sources?.makeCustom ? g.CPS3Sources.makeCustom({ program: rom.sha256, data: dataHash, hasModes: !!meta.hasModes, kind: meta.kind, folderName })
+        : { id: 'rom_' + rom.sha256.slice(0, 12), title: 'Custom ROM (' + rom.sha256.slice(0, 8) + ')', short: 'Custom (' + rom.sha256.slice(0, 8) + ')', custom: true, listed: true, store: 'rom.rom_' + rom.sha256.slice(0, 12), pack: 'music.rom_' + rom.sha256.slice(0, 12), program: rom.sha256, ...(dataHash ? { data: dataHash } : {}), about: 'Custom Street Fighter III 3rd Strike ROM (' + rom.sha256.slice(0, 12) + ')' };
+      return shell.addSource(created);
+    },
     module() { return shell.active || [...shell.modules.values()][0] || null; },
-    supports(mod = shell.module(), s = shell.source()) { return !mod || (mod.sources || ['original']).includes(s.id); },
+    supports(mod = shell.module(), s = shell.source()) { if (!mod || mod.sources === '*') return true; return (mod.sources || ['original']).includes(s.id); },
     /* The ROM dimension of a module's abilities (Game plan §4b B3): a source registers, as data, which of a module's
        abilities hold on it and why ({ [moduleId]: { [abilityId]: { state: 'holds' | 'not carried over', why } } }).
        On the original every proven ability holds; elsewhere only what the source lists as 'holds'. */
@@ -102,31 +148,45 @@
       await shell.arrived;
       const s = shell.source(); if (!shell.supports(shell.module(), s)) return null;
       shell.pack = (s.id === 'original' && g.SF3_PACK) || await K.store.pack.get(s.pack);
-      if (!shell.pack && g.SF3PackBuild) { const rom = await shell.loadRom(); if (rom) { shell.pack = await SF3PackBuild.fromRomSet(rom); await K.store.pack.set(s.pack, shell.pack); g.SF3_PACK = shell.pack; } }
+      if (shell.pack && shell.pack.program_sha256 && shell.pack.program_sha256 !== s.program) shell.pack = null;
+      if (!shell.pack && g.SF3PackBuild) {
+        const rom = await shell.loadRom();
+        if (rom) {
+          shell.pack = await SF3PackBuild.fromRomSet(rom);
+          try { await K.store.pack.set(s.pack, shell.pack); } catch (e) { /* storage quota: keep in memory for this session */ }
+          g.SF3_PACK = shell.pack;
+        }
+      }
       return shell.pack;
     },
     async loadRom(opts = {}) {
       await shell.arrived;
-      /* The Infinite client updates itself: a chosen older release this module cannot open gives way to the current
-         release when the computer holds it (the older work stays saved under its own release). */
-      const before = shell.source();
-      if (before.family === 'infinite' && !before.current && !shell.supports(shell.module(), before) && shell.served()) {
-        const now = registry()[g.CPS3Sources?.CURRENT];
-        if (now && shell.supports(shell.module(), now) && (await shell.computer() || { sets: [] }).sets.some(x => x.program === now.program)) {
-          shell.setSource(now.id, before.mode); shell.followed = { from: before.title, to: now.title }; shell.drawFileButton();
-        }
-      }
       if (shell.served() && !(K.pref('studio.sources.chosen', null) || {}).id) {
         /* A browser new to this local Studio works on the game the person confirmed there. */
         const v = await shell.computer(), c = v && v.confirmed, to = c && registry()[c.source];
         if (to && to.id !== shell.chosen().id) { shell.setSource(to.id, to.modes ? 0 : null); shell.drawFileButton(); }
       }
-      const s = shell.source(); if (!shell.supports(shell.module(), s)) return null;
+      let s = shell.source(); if (!shell.supports(shell.module(), s)) return null;
       if (shell.rom && (!opts.graphics || shell.rom.data)) return shell.rom;
       const store = K.store(s.store); shell.rom = await Cps3Rom.restoreImages(store, opts);
       if (shell.rom) shell.confirmKnown();
-      if (!shell.rom) { let zips = await Cps3Rom.restoreZips(store); if (!zips && s.id === 'original') { zips = await localRom(); if (zips) await Cps3Rom.saveZips(store, zips); } if (zips) { shell.rom = await Cps3Rom.loadZips(zips, { ...opts, music: !opts.graphics }); await Cps3Rom.saveImages(store, shell.rom); await saveBios(store, zips, shell.rom); } else shell.rom = await shell.fromComputer(s, opts); }
+      if (!shell.rom) {
+        let zips = await Cps3Rom.restoreZips(store);
+        if (!zips && s.id === 'original') { zips = await localRom(); if (zips) await Cps3Rom.saveZips(store, zips); }
+        if (zips) {
+          shell.rom = await Cps3Rom.loadZips(zips, { ...opts, music: !opts.graphics });
+          await Cps3Rom.saveImages(store, shell.rom);
+          await saveBios(store, zips, shell.rom);
+        } else {
+          shell.rom = await shell.fromComputer(s, opts);
+        }
+      }
       if (shell.rom && shell.rom.sha256 !== s.program) { shell.rom = null; throw new Error(`The game saved for ${s.title} is not ${s.title}. Choose its files again from the Game menu (Game files…).`); }
+      if (shell.rom && s.custom && !s.data && shell.rom.data) {
+        const d = shell.rom.dataSha256 || await Cps3Rom.sha256(shell.rom.data);
+        shell.rom.dataSha256 = d;
+        s = { ...shell.addSource({ ...s, data: d }), mode: s.mode };
+      }
       if (shell.rom) shell.rom.source = s;
       return shell.rom;
     },
@@ -155,7 +215,7 @@
       const found = await shell.computer(); if (!found || !found.sets || !found.sets.length) return null;
       /* First run (nothing confirmed): the game files screen asks. Files picked in another browser are not here. */
       if ('confirmed' in found && (!found.confirmed || found.confirmed.kind === 'browser')) return null;
-      const kindFits = x => s.id === 'original' ? x.kind !== 'infinite' : x.kind !== 'fightcade';
+      const kindFits = x => s.id === 'original' ? x.kind !== 'infinite' : (s.custom ? true : x.kind !== 'fightcade');
       const mine = found.confirmed && found.confirmed.source === s.id && found.sets.find(x => x.id === found.confirmed.set);
       const order = [...new Set([mine, ...found.sets.filter(x => x.program === s.program), ...found.sets.filter(x => !x.program && kindFits(x))].filter(Boolean))];
       for (const set of order) {
@@ -166,8 +226,9 @@
           if (!r.ok) throw new Error(`${name} could not be read from ${set.folder}.`);
           zips[name] = new Uint8Array(await r.arrayBuffer());
         }
-        const rom = await Cps3Rom.loadZips(zips, { ...opts, music: !opts.graphics });
+        const rom = await Cps3Rom.loadZips(zips, { graphics: true });
         if (rom.sha256 !== s.program) continue;
+        if (s.data && rom.dataSha256 && rom.dataSha256 !== s.data) continue;
         const store = K.store(s.store);
         await Cps3Rom.saveZips(store, zips); await Cps3Rom.saveImages(store, rom); await saveBios(store, zips, rom);
         if (s.modes && set.settings && set.settings.length) {
@@ -187,35 +248,29 @@
     /* The BIOS member as the zip holds it and the settings blocks of a source: { program, bios } / { program, modes: { 0: bytes, ... } } */
     async loadBios(s = shell.source()) { const b = await K.store(s.store).get('bios'); return b && b.program === s.program ? b.member : null; },
     async loadSettings(s = shell.source()) { const v = await K.store(s.store).get('settings'); return v && v.program === s.program ? v.modes : null; },
-    /* opts.strict (the game files screen): refuse a set that is neither source. Without it (e.g.
-       Music's Deliver loading a build to patch) such a set is used for this visit only and never saved. */
+    /* Read any valid 3rd Strike ROM set (original, any release, or custom mod), register its source by
+       SHA-256 fingerprint, save zips/images/BIOS/settings in its own store, and switch to it. */
     async importZips(files, progress, opts = {}) {
       progress = progress || K.status; progress('Reading your ROM files. They stay on this computer.');
       const zips = {}, nv = [];
       for (const file of files) { const bytes = new Uint8Array(await file.arrayBuffer()); if (/\.nv$/i.test(file.name)) nv.push({ name: file.name, bytes }); else zips[file.name] = bytes; }
-      const mod = shell.module(), graphics = !!(mod && (mod.id === 'art_editor' || mod.graphics));
-      const rom = await Cps3Rom.loadZips(zips, { graphics, music: !graphics });
-      if (graphics && mod.id === 'art_editor' && !rom.supported && !shell.identify(rom)) throw new Error('Art requires sfiii3nr1, Japan 990512 NO CD rev 1.');
-      const kind = shell.identify(rom);
-      if (!kind) {
-        const releases = Object.values(registry()).filter(x => x.family === 'infinite').sort((a, b) => a.order - b.order), others = Object.values(registry()).filter(x => x.id !== 'original' && x.family !== 'infinite').map(x => x.title);
-        const named = [...(releases.length ? [`a released Infinite set (${releases[0].release} to ${releases[releases.length - 1].release})`] : []), ...others];
-        const why = rom.revision === 'sfiii3' ? `These files hold ${rom.revisionTitle} (sfiii3.zip on its own), not the ${ORIGINAL.about} release the Studio reads: add sfiii3nr1.zip as well.`
-          : named.length ? `These files are neither the original game (${ORIGINAL.about}) nor ${named.join(' nor ')}: their program does not match.` : `These files are not the original game (${ORIGINAL.about}): their program does not match.`;
-        if (opts.strict) throw new Error(rom.revision === 'sfiii3' ? why : why + ' The Studio reads only the games it knows.');
-        shell.rom = rom; progress(why + ' They are used for this visit only and are not saved.');
-        if (!graphics) { shell.pack = await SF3PackBuild.fromRomSet(rom); g.SF3_PACK = shell.pack; }
-        return graphics ? rom : shell.pack;
-      }
+      const mod = shell.module(), graphics = opts.graphics != null ? !!opts.graphics : !!(mod && (mod.id === 'art_editor' || mod.graphics));
+      const rom = await Cps3Rom.loadZips(zips, { graphics: true });
+      const kind = await shell.ensureSource(rom, { hasModes: nv.length > 0, folder: opts.folder, kind: opts.kind });
       const before = shell.source();
-      if (before.instead && kind.id !== before.id) throw new Error(`These are ${kind.title} files. ${mod.title} needs the original game.`);
-      if (before.id !== kind.id || !before.chosen) shell.setSource(kind.id, kind.id === before.id ? before.mode : null);
+      if (before.instead && kind.id !== before.id) throw new Error(`These are ${kind.title} files. ${mod.title} needs ${before.title}.`);
+      if (before.id !== kind.id || !before.chosen) shell.setSource(kind.id, kind.id === before.id ? before.mode : (kind.modes ? 0 : null));
       const store = K.store(kind.store);
-      progress(`${kind.title} recognised. Saving it on this computer.`);
+      progress(`${kind.title} ready. Saving it on this computer.`);
       await Cps3Rom.saveZips(store, zips); await Cps3Rom.saveImages(store, rom); await saveBios(store, zips, rom); shell.rom = rom; rom.source = shell.source();
       if (nv.length) await saveSettings(store, rom, nv, kind);
-      if (!shell.supports(mod)) { progress(`${kind.title} is saved. ${mod.title || 'This module'} is proven on the original game only.`); return null; }
-      if (!graphics && kind.id === 'original' && g.SF3PackBuild) { progress('Preparing the sounds.'); shell.pack = await SF3PackBuild.fromRomSet(shell.rom); await K.store.pack.set(kind.pack, shell.pack); g.SF3_PACK = shell.pack; }
+      if (!shell.supports(mod)) { progress(`${kind.title} is saved. ${mod.title || 'This module'} does not support it.`); return null; }
+      if (!graphics && g.SF3PackBuild) {
+        progress('Preparing the sounds.');
+        shell.pack = await SF3PackBuild.fromRomSet(shell.rom);
+        try { await K.store.pack.set(kind.pack, shell.pack); } catch (e) { /* storage quota */ }
+        g.SF3_PACK = shell.pack;
+      }
       progress(K.store.mode === 'memory' ? 'Ready for this visit. This browser cannot save, so the files are asked for again next time.' : ''); return graphics ? shell.rom : shell.pack;
     },
     /* A folder: Fightcade's ROMs folder (or the Fightcade folder) for the original game; for a registered
@@ -271,8 +326,8 @@
         el('h2#gamefiles-title', null, 'Your game files'),
         only ? el('p.gamefiles-lede', null, `${mod.fallbackNote || ''} Choose the original game’s files: `, el('b', null, 'sfiii3nr1.zip'), ' with ', el('b', null, 'sfiii3.zip'),
           ` (Japan 990512 NO CD, rev 1), as Fightcade keeps them. Art, Moves and Game keep using ${only.instead}.`)
-        : el('p.gamefiles-lede', null, 'CPS3 Studio works on your own copy of Street Fighter III 3rd Strike: ', el('b', null, 'sfiii3nr1.zip'), ' with ',
-          el('b', null, 'sfiii3.zip'), ' (Japan 990512 NO CD, rev 1). The Studio only reads them, and they stay on this computer.'),
+        : el('p.gamefiles-lede', null, 'CPS3 Studio works on your own copy of Street Fighter III 3rd Strike — original, Super Street Fighter 3, or any custom build: ', el('b', null, 'sfiii3nr1.zip'), ' with ',
+          el('b', null, 'sfiii3.zip'), '. The Studio only reads them, and they stay on this computer.'),
         served ? ways : '', body, status, input);
       const say = (text, bad) => { status.textContent = text || ''; status.classList.toggle('bad', !!bad); };
       const lock = on => { panel.classList.toggle('busy', on); panel.querySelectorAll('button, input').forEach(b => { b.disabled = on; }); };
@@ -282,17 +337,16 @@
         ways.querySelectorAll('[data-way]').forEach(b => { const on = b.dataset.way === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
         if (id === 'find') return found(); manual();
       }
-      /* What the finder found, best first: the original game (every module works on it), then Infinite, then folders
-         chosen before. A set is named from the program its client noted (Infinite); Fightcade's is the original game. */
+      /* What the finder found: any valid set on this computer is selectable (original, Super Street Fighter 3,
+         Infinite, or any custom build). Checked by its own contents when opened. */
       function describe(set) {
         const s = set.program ? Object.values(reg).find(x => x.program === set.program) || null : set.kind === 'fightcade' ? reg.original || ORIGINAL : null;
-        const unknown = set.kind === 'infinite' && !s;
-        const title = s ? s.title : unknown ? 'Infinite (a release this Studio does not know yet)' : 'Game files in a folder you chose';
-        const note = unknown ? 'Update CPS3 Studio to work on this release.' : !s ? 'Checked when you use them.'
-          : s.id === 'original' ? 'Every module works on it.' : 'Art, Moves and Game work on it. Music uses the original game’s sounds.';
-        const where = (set.kind === 'fightcade' ? 'Fightcade' : set.kind === 'infinite' ? 'Infinite client' : 'Folder you chose') + ' · ' + (set.client || set.folder);
+        const folderName = String(set.client || set.folder || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+        const title = s ? s.title : set.kind === 'infinite' ? (folderName || 'Super Street Fighter 3 / Infinite') : folderName ? 'Game files · ' + folderName : 'Game files in a folder you chose';
+        const note = s ? 'Music, Art, Moves and Game work on it.' : 'Ready to use — checked when you open it.';
+        const where = (set.kind === 'fightcade' ? 'Fightcade' : set.kind === 'infinite' ? 'Client folder' : 'Folder you chose') + ' · ' + (set.client || set.folder);
         const elsewhere = only && s && s.id !== only.id;
-        return { set, s, title, note: elsewhere ? `${mod.title} needs the original game.` : note, where, usable: !unknown && !elsewhere, rank: !s ? 2 : s.id === 'original' ? 0 : 1 };
+        return { set, s, title, note: elsewhere ? `${mod.title} needs ${only.title}.` : note, where, usable: !elsewhere, rank: !s ? 2 : s.id === 'original' ? 0 : 1 };
       }
       async function found() {
         body.replaceChildren(el('p.gamefiles-wait', null, 'Looking on this computer…'));
@@ -348,12 +402,12 @@
             zips[name] = new Uint8Array(await r.arrayBuffer());
           }
           say('Checking the game…');
-          const rom = await Cps3Rom.loadZips(zips, { graphics, music: !graphics }), kind = shell.identify(rom);
-          if (!kind) throw new Error(rom.revision === 'sfiii3' ? `${set.folder} holds ${rom.revisionTitle}, not the ${ORIGINAL.about} release the Studio reads.` : `The files in ${set.folder} are not a game this Studio knows: their program does not match the original game or a released Infinite set.`);
-          if (only && kind.id !== only.id) throw new Error(`These are ${kind.title} files. ${mod.title} needs the original game.`);
+          const rom = await Cps3Rom.loadZips(zips, { graphics: true });
+          const kind = await shell.ensureSource(rom, { kind: set.kind, folder: set.client || set.folder, hasModes: !!(set.settings && set.settings.length) });
+          if (only && kind.id !== only.id) throw new Error(`These are ${kind.title} files. ${mod.title} needs ${only.title}.`);
           if (!only) { const before = shell.source(); shell.setSource(kind.id, kind.id === before.id ? before.mode : kind.modes ? 0 : null); }
           const store = K.store(kind.store);
-          say(`${kind.title} recognised. Saving it for the Studio…`);
+          say(`${kind.title} ready. Saving it for the Studio…`);
           await Cps3Rom.saveZips(store, zips); await Cps3Rom.saveImages(store, rom); await saveBios(store, zips, rom);
           if (kind.modes && set.settings && set.settings.length) {
             const nv = [];
@@ -380,19 +434,19 @@
       }
       async function fromFolder() {
         let dir; try { dir = await g.showDirectoryPicker({ mode: 'read' }); } catch (e) { return; }
-        try { const f = await shell.filesFromFolder(dir); await K.store('kv').set('source.folder.' + f.kind, dir).catch(() => {}); waiting.clear(); await take(f.files); }
+        try { const f = await shell.filesFromFolder(dir); await K.store('kv').set('source.folder.' + f.kind, dir).catch(() => {}); waiting.clear(); await take(f.files, { folder: dir.name, kind: f.kind }); }
         catch (e) { say(e.message, true); }
       }
       /* Files are held between picks so the two zips can be chosen one at a time. A pick of two or more files is a new
          selection. A file that is not a zip is set aside (and named) and the rest are tried again. */
       const waiting = new Map();
-      async function take(files) {
+      async function take(files, meta = {}) {
         files = [...files]; if (files.length > 1) waiting.clear();
         for (const f of files) waiting.set(f.name, f); input.value = ''; lock(true);
         const aside = [];
         try {
           for (;;) {
-            try { const r = await shell.importZips([...waiting.values()], text => say(text), { strict: true }); await confirm('browser', null); say(''); await done(r === null ? undefined : r); return; }
+            try { const r = await shell.importZips([...waiting.values()], text => say(text), { strict: true, ...meta }); await confirm('browser', null); say(''); await done(r === null ? undefined : r); return; }
             catch (e) { if (!(e && e.zipName && waiting.has(e.zipName))) throw e; aside.push(e.message); waiting.delete(e.zipName); if (!waiting.size) throw null; }
           }
         } catch (e) {

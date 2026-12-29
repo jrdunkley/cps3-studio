@@ -55,7 +55,8 @@ const TABLE = [['tracks.over', 'error'], ['notes.dropped', 'error'], ['tracks.ef
 check(Analyze.ISSUES && TABLE.every(([c, l]) => Analyze.ISSUES[c] === l), 'SF3Analyze.ISSUES lists every issue code of the brief with its level');
 
 const { engine, data } = G.loadData();
-const catalog = Catalog.build(engine, data);
+const catalog = Catalog.build(engine, data, { labels: null });   // the Studio's own names: the gate must not move when he renames a sound
+const nm = (prog) => Catalog.NAMES[prog][0];
 
 /* ==================================================================================================================
  * 1. mix numbers
@@ -452,7 +453,7 @@ for (const [code, level] of TABLE) {
   check(g('tracks.over') && /19 tracks/.test(g('tracks.over').message) && /16/.test(g('tracks.over').message) && /Pad/.test(g('tracks.over').message), 'tracks.over says how many tracks were needed, that the game has 16, and what was left out');
   check(g('tracks.effects') && /tracks 13 to 16/.test(g('tracks.effects').message) && /Lead \(echo\)/.test(g('tracks.effects').message) && g('tracks.effects').partId === 'lead', 'tracks.effects says which parts sit on tracks 13 to 16 (the echo of Lead is the 13th track)');
   check(g('notes.dropped') && /2 notes/.test(g('notes.dropped').message) && /Lead/.test(g('notes.dropped').message), 'notes.dropped says how many notes and on which part');
-  check(g('range.outside') && /Bass/.test(g('range.outside').message) && /Main bass/.test(g('range.outside').message) && /octave/.test(g('range.outside').message), 'range.outside names the part, the instrument and the octave fix');
+  check(g('range.outside') && /Bass/.test(g('range.outside').message) && g('range.outside').message.includes(nm(20)) && /octave/.test(g('range.outside').message), 'range.outside names the part, the instrument and the octave fix');
   check(g('kit.keys') && /Beat/.test(g('kit.keys').message) && /1 note/.test(g('kit.keys').message), 'kit.keys names the part and the count');
   check(g('tuning.off') && /Lead/.test(g('tuning.off').message) && /cents/.test(g('tuning.off').message), 'tuning.off names the part and says cents');
   check(g('level.lead') && /Lead/.test(g('level.lead').message) && /dB/.test(g('level.lead').message), 'level.lead says how much louder in dB');
@@ -656,7 +657,7 @@ lap('driver load');
   const lines = text.split('\n');
   check(typeof text === 'string' && lines.length >= 8 && lines.length < 120, `the brief is plain text of ${lines.length} lines (under 120)`);
   check(/Night Drive/.test(text) && /130/.test(text) && /A minor/.test(text) && /16 bars/.test(text), 'the brief gives the name, tempo, key and length');
-  check(['Beat', 'Bass', 'Pad', 'Lead'].every((n) => text.includes(n)) && /Main bass/.test(text) && /Strings/.test(text) && /Thin lead/.test(text) && /Drum hits/.test(text), 'the brief lists every part with its instrument by name');
+  check(['Beat', 'Bass', 'Pad', 'Lead'].every((n) => text.includes(n)) && text.includes(nm(20)) && text.includes(nm(46)) && text.includes(nm(43)) && /Drum hits/.test(text), 'the brief lists every part with its instrument by name');
   check(/Am/.test(text) && /\bF\b/.test(text) && /\bG\b/.test(text), 'the brief says the chord of each bar');
   check(/low end/i.test(text) && /0\.57/.test(text) && /49/.test(text) && /punch|crest/i.test(text) && /notes a second|notes per second/i.test(text), 'the brief gives the mix numbers against Capcom\'s');
   check(/Game check|no issues|ready/i.test(text), 'the brief says what the game check found (nothing, here)');

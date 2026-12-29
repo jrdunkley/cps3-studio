@@ -22,7 +22,7 @@
     const sorted = Array.from(new Set(offsets.filter((o) => o))).sort((a, b) => a - b);
     const next = new Map(sorted.map((o, i) => [o, sorted[i + 1] || 0]));
     const requests = [];
-    for (let c = 0; c < count; c++) if (offsets[c]) requests.push({ code: c, kind: u8(REQ_TABLE + offsets[c]) });
+    for (let c = 0; c < count; c++) if (offsets[c] && REQ_TABLE + offsets[c] >= BASE && REQ_TABLE + offsets[c] < BASE + rom.length) requests.push({ code: c, kind: u8(REQ_TABLE + offsets[c]) });
 
     const samples = [];
     for (let i = 0; i < (REQ_TABLE - SAMPLE_TABLE) / 16; i++) {
@@ -35,11 +35,12 @@
     const banks = [];
     for (let b = 0; b < 16; b++) {
       const base = u32(BANKS + 4 * b), programs = [];
+      if (!base || base < BASE || base + 256 > BASE + rom.length) { banks.push(programs); continue; }
       for (let p = 0; p < 128; p++) {
         const off = u16(base + 2 * p);
-        if (!off) continue;
+        if (!off || base + off >= BASE + rom.length) continue;
         const regions = [];
-        for (let a = base + off; u8(a) !== 0xFF && regions.length < 128; a += 12) {
+        for (let a = base + off; a + 12 <= BASE + rom.length && u8(a) !== 0xFF && regions.length < 128; a += 12) {
           const level = u8(a + 2);
           regions.push({ keyHigh: u8(a), pan: u8(a + 1), level: level > 127 ? level - 256 : level, sample: u16(a + 4) & 0x7FFF,
                          flag: u16(a + 4) >> 15, fine: (u8(a + 6) << 24) >> 24, envelope: [u8(a + 7), u8(a + 8), u8(a + 9), u8(a + 10), u8(a + 11)] });

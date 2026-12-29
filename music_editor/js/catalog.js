@@ -54,7 +54,7 @@
 
   const CHIP_RATE = 42954500 / 3 / 384, ROOT_RATE = CHIP_RATE * 0xFE1 / 4096;     // a note equal to the root key plays at step 0x0FE1
   const BAR = Seq.BAR, FOREVER = 64;
-  const VERSION = 2;                                              // includes corrected names: rebuild cached catalogs too
+  const VERSION = 4;                                              // 3: instrument sets added to the pack (engine.kits); 4: refined listening names in NAMES (12-07)
   const FAMILIES = ['Drums', 'Bass', 'Keys & plucks', 'Pads & strings', 'Leads', 'Hits & chops', 'Effects & voices'];
   const ROLES = ['drums', 'perc', 'bass', 'chords', 'pad', 'lead', 'arp', 'fx'];
   const BREAK_KITS = [0, 1, 2, 3, 4, 10, 11, 12, 13];
@@ -62,8 +62,9 @@
 
   /* ---- names, families, roles: ours ---------------------------------------------------------------- */
   /* One short name and one plain sentence per music program: [name, sentence, sure]. Ours, not Capcom's. `sure` is true only where the
-   * Studio's author judged the sound by ear (19 slap bass, 46 strings, 57 sax-like voice, 58 harpsichord-like, 60 bell); every other name
-   * describes what was measured, never a guessed instrument. No numbers in the sentences: the catalog measures those. */
+   * Studio's author judged the sound by ear: the 23 he named on the Sound names page 12-06 (18-20, 22, 23, 37-48, 57-62; naming/owner_labels.json,
+   * his own words in each label's note), folded in here 12-07. Every other name describes what was measured, never a guessed instrument.
+   * No numbers in the sentences: the catalog measures those. His later names on that page still win (applyLabels). */
   const NAMES = {
     0: ['Break A', 'A one-bar drum loop cut into eight slices, one per key. Kick-heavy at the start, hats at the end.'],
     1: ['Break B', 'A one-bar drum loop cut into nine slices, one per key. Mostly kicks first, then snares.'],
@@ -79,12 +80,12 @@
     11: ['Break F', 'A slower one-bar drum loop cut into eight slices, with kicks and snares.'],
     12: ['Break G', 'A short break kit: four slices, all snare-heavy.'],
     13: ['Break H', 'A fast one-bar drum loop cut into eight slices, with longer beat pieces on the keys above.'],
-    18: ['Sub bass', 'A round, nearly pure low tone that holds for as long as the note lasts.'],
-    19: ['Slap bass', 'A snappy slap bass that holds while the note lasts and plays over a wide range.', true],
-    20: ['Main bass', 'Round and sustained: Capcom\'s usual bass.'],
+    18: ['Double bass', 'A double bass that holds while the note lasts: it works as an acoustic bass and as a rich, deep sub bass.', true],
+    19: ['Synth bass', 'A synth bass that holds while the note lasts and plays over a wide range.', true],
+    20: ['Slap bass', 'A slap bass, round and sustained: Capcom\'s usual bass.', true],
     21: ['Synth tone', 'A thin, almost plain tone made from a very short loop. Capcom plays it high, with a lot of glides.'],
-    22: ['Split tone', 'Four zones: a looped tone in the low zone and one-shot sounds above it.'],
-    23: ['Single chop', 'A short, bright one-shot sound.'],
+    22: ['Hugo\'s guitar', 'A rough guitar tone in four zones (a looped low zone, one-shot sounds above). It suits Hugo\'s theme and fails almost everywhere else, even where a guitar should fit.', true],
+    23: ['Funk wah guitar', 'A short, bright funk guitar "wah" that plays once: for guitar comping and breaks.', true],
     24: ['Chop set A \u00B7 1', 'One of six short one-shot chops that Capcom plays together, echoed, in a few themes.'],
     25: ['Chop set A \u00B7 2', 'One of six short one-shot chops that Capcom plays together, echoed, in a few themes.'],
     26: ['Chop set A \u00B7 3', 'One of six short one-shot chops that Capcom plays together, echoed, in a few themes.'],
@@ -98,18 +99,18 @@
     34: ['Chop set B \u00B7 5', 'One of seven one-shot tones that fade in quickly and last about half a second.'],
     35: ['Chop set B \u00B7 6', 'One of seven one-shot tones that fade in quickly and last about half a second.'],
     36: ['Chop set B \u00B7 7', 'One of seven one-shot tones that fade in quickly and last about half a second.'],
-    37: ['Bright chord voice', 'A bright, sustained tone. Capcom plays it as short chord stabs and echoes it often.'],
-    38: ['Mellow chord voice', 'A sustained tone like Bright chord voice, but less bright.'],
-    39: ['Airy pad', 'A bright, sustained tone for high held chords. Capcom keeps it quiet and echoes it often.'],
-    40: ['Swell', 'A one-shot swell: it fades in over about half a second and dies away in about two seconds.'],
-    41: ['Chord tone', 'A smooth, almost plain sustained tone in three zones. Capcom plays short chords with it.'],
-    42: ['Bright sustained voice', 'A bright, sustained tone used for melodies. Capcom keeps it quiet and glides into its notes. The label describes its sound.'],
-    43: ['Thin sustained voice', 'A thin, sustained tone used for high melodies. The label describes its sound, not a General MIDI instrument.'],
-    44: ['Rich sustained voice', 'A sustained tone rich in high harmonics. Capcom plays it in quick, short notes. The label describes its sound.'],
-    45: ['Slow pad', 'A sustained tone that fades in over more than a second, for very long held notes.'],
-    46: ['Strings', 'A sustained, string-like pad in three zones. Capcom echoes it in many themes.', true],
-    47: ['Long swell', 'A one-shot swell that fades in over about a second and lasts nearly three seconds.'],
-    48: ['Buzz tone', 'A buzzy sustained tone with many high harmonics. Capcom uses it in short notes in only a few pieces.'],
+    37: ['Trumpet', 'A bright trumpet that holds while the note lasts. Capcom plays it as short chord stabs and echoes it often.', true],
+    38: ['Mellow trumpet', 'A trumpet or horn, mellower than Trumpet. Capcom plays it as short chords.', true],
+    39: ['Electric piano', 'A bright electric piano that holds while the note lasts. Capcom plays high held chords on it, quiet and echoed.', true],
+    40: ['Detuned house piano', 'A detuned house-style piano that plays once: it fades in over about half a second and dies away in about two. Abstract and rich, but it fits few places.', true],
+    41: ['Organ', 'An organ in three zones. Capcom plays short chords with it.', true],
+    42: ['Distorted lead', 'A distorted lead for melodies. Capcom keeps it quiet and glides into its notes; it can sound cheap when used carelessly.', true],
+    43: ['Thin sustained voice', 'A thin, sustained tone used for high melodies. The label describes its sound, not a General MIDI instrument.', true],
+    44: ['Aggressive synth lead', 'A distorted, aggressive synth rich in high harmonics. Capcom plays it in quick, short notes.', true],
+    45: ['Choir pad', 'A choir-like pad that fades in over more than a second, for very long held notes.', true],
+    46: ['Strings', 'A nice, reliable string pad in three zones. Capcom echoes it in many themes.', true],
+    47: ['Asian whistle', 'An Asian-sounding whistle, longing and emotive, that plays once: it fades in over about a second and lasts nearly three.', true],
+    48: ['Sonar synth', 'A buzzy synth with many high harmonics, a little like a submarine sonar beep. Capcom uses it in short notes in a few pieces.', true],
     49: ['Chop set C \u00B7 1', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
     50: ['Chop set C \u00B7 2', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
     51: ['Chop set C \u00B7 3', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
@@ -118,20 +119,23 @@
     54: ['Chop set C \u00B7 6', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
     55: ['Chop set C \u00B7 7', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
     56: ['Chop set C \u00B7 8', 'One of eight one-shot tones, up to a second long, that Capcom plays together in a few themes.'],
-    57: ['Sax-like reed voice', 'A reedy, sax-like voice; its long sample loop also works for held chords. Previously labelled Deep pad: pad describes its use in an arrangement, not its instrument identity.', true],
-    58: ['Harpsichord-like pluck', 'A plucked tone that plays once and fades.', true],
-    59: ['Slow chop', 'A one-shot sound that swells in over about three quarters of a second and lasts over two seconds.'],
-    60: ['Bell', 'A short, bell-like pluck.', true],
-    61: ['Percussion hits', 'Very short single percussion hits spread over the keyboard.'],
-    62: ['Short chop', 'A very short one-shot hit, under half a second.'],
+    57: ['Ambient synth pad', 'An ambient synth on a long loop, ideal for filling out sparse tracks and for held chords. Not a sax (it was called Sax-like reed voice, and Deep pad before that).', true],
+    58: ['Harpsichord', 'A cheesy harpsichord pluck that plays once and fades.', true],
+    59: ['"Beats in my head" sample', 'The famous "Beats in my head" sample, played once: it swells in over about three quarters of a second and lasts over two seconds.', true],
+    60: ['Dance orchestra hit', 'A modern, late-90s dance orchestra hit (not the classic Eurobeat one), short and bright.', true],
+    61: ['Percussion hits', 'Very short single percussion hits spread over the keyboard, including funk guitar scratches.', true],
+    62: ['Brass hits', 'Very short brass and horn hits, under half a second, like orchestra hits.', true],
   };
   /* program -> family and project role. Kits and loops are drums (5, 6 and 61, single hits, are perc); the chop sets and the one-off rise (9)
    * are fx; swells and slow tones are pads. A pitched program's role is how Capcom uses it (range, note length, where it sits in the mix). */
   const FAMILY_OF = {}, ROLE_OF = {};
-  // Old display names remain searchable. These are timbre/usage descriptions, not GM program identities.
+  // Old display names remain searchable (timbre/usage descriptions, not GM program identities), except those his ear
+  // proved wrong (12-06): 19 was not a slap bass (20 is), 57 not a sax, 60 not a bell.
   const ALIASES = {
-    37: ['Bright stab'], 38: ['Mellow stab'], 42: ['Bright lead'],
-    43: ['Thin lead'], 44: ['Rich lead'], 57: ['Deep pad', 'sax', 'saxophone', 'reed'],
+    18: ['Sub bass'], 20: ['Main bass'], 22: ['Split tone'], 23: ['Single chop'],
+    37: ['Bright chord voice', 'Bright stab'], 38: ['Mellow chord voice', 'Mellow stab'], 39: ['Airy pad'], 40: ['Swell'], 41: ['Chord tone'],
+    42: ['Bright sustained voice', 'Bright lead'], 43: ['Thin lead'], 44: ['Rich sustained voice', 'Rich lead'], 45: ['Slow pad'], 47: ['Long swell'],
+    48: ['Buzz tone'], 57: ['Deep pad'], 58: ['Harpsichord-like pluck'], 59: ['Slow chop'], 62: ['Short chop'],
   };
   const put = (family, role, programs) => programs.forEach((p) => { FAMILY_OF[p] = family; ROLE_OF[p] = role; });
   put('Drums', 'drums', [0, 1, 2, 3, 4, 7, 8, 10, 11, 12, 13]);
@@ -380,7 +384,7 @@
   }
 
   /* every key of a kit, named, with its length and sound analysed at the pitch the key plays it */
-  function kitKeys(samples, data, bank, rom, uses, stats) {
+  function kitKeys(samples, data, bank, rom, uses, stats, names) {
     const isBreak = bank === 0 && BREAK_KITS.includes(rom.program), isLoops = bank === 0 && (rom.program === 7 || rom.program === 8), isHits = bank === 0 && (rom.program === 5 || rom.program === 6);
     /* a break kit's beat pieces (above its slices) are played at one key each, the key that is their root minus 20; the keys around it
      * play the same piece at other pitches and are left out */
@@ -401,6 +405,7 @@
       else if (isLoops) { label = `loop ${k.key - 59}`; role = 'loop'; }
       else if (isHits && GM_KEYS[k.key] && (rom.program === 6 || likeKit6(k.key, k.region.sample))) { label = GM_KEYS[k.key][0]; role = GM_KEYS[k.key][1]; }
       else if (isHits) label = `hit ${k.key}`;
+      else if (names && names[k.key]) { label = names[k.key][0]; role = names[k.key][1]; }   // an added kit's own key names (kits/*.js)
       else label = bank === 0 ? `hit ${k.key}` : `sound ${k.key}`;
       const st = isBreak ? (stats && stats[k.key]) || { steps: new Array(8).fill(0), off: 0 } : null;
       return { key: k.key, label, role, sound: m.label, seconds: m.seconds, sample: k.region.sample, level: m.level, uses: uses.get(k.key) || 0, capcom: st ? placementRole(m, st) : null };
@@ -409,11 +414,38 @@
 
   /* ---- the catalog --------------------------------------------------------------------------------------- */
   /* build() runs the steps straight through; buildAsync() lets the page breathe between them (same result) */
-  function build(engine, data) {
+  /* The owner's own names (naming/labels.js, written by the Sound names page through the local Studio server): a name,
+   * sentence, family and role per 'bank:program', heard by him. They win over ours; the name they replace stays
+   * searchable (aliases) and is kept in p.owner.studio. opts.labels: null = ours only (the Sound names page shows both). */
+  function ownerLabels() {
+    if (g.SF3_OWNER_LABELS) return g.SF3_OWNER_LABELS;
+    if (typeof module !== 'undefined' && typeof require === 'function') { try { return require('../naming/labels.js'); } catch (_) { /* none */ } }
+    return null;
+  }
+  function labelsRevision(labels) { const o = labels === undefined ? ownerLabels() : labels; return o && o.revision ? String(o.revision) : ''; }
+  function applyLabels(catalog, owner) {
+    catalog.labels = owner && owner.revision ? String(owner.revision) : '';
+    if (!owner || !owner.labels) return catalog;
+    for (const key of Object.keys(owner.labels).sort()) {
+      const L = owner.labels[key], p = catalog.programs[key];
+      if (!p || !L) continue;
+      const studio = { name: p.name, description: p.description, family: p.family, role: p.role };
+      const name = typeof L.name === 'string' && L.name.trim() ? L.name.trim() : p.name;
+      if (name !== p.name && !p.aliases.includes(p.name)) p.aliases.push(p.name);
+      p.name = name;
+      if (typeof L.description === 'string' && L.description.trim()) p.description = L.description.trim();
+      if (catalog.families.includes(L.family)) p.family = L.family;
+      if (ROLES.includes(L.role)) p.role = L.role;
+      p.sure = L.status !== 'unsure'; p.nameKind = 'listening';
+      p.owner = { status: L.status || 'renamed', studio };
+    }
+    return catalog;
+  }
+  function build(engine, data, opts) {
     const it = steps(engine, data);
     let r = it.next();
     while (!r.done) r = it.next();
-    return r.value;
+    return applyLabels(r.value, opts && 'labels' in opts ? opts.labels : ownerLabels());
   }
   /* opts: { onProgress({ stage, done, total }), every (steps between pauses, default 4: about 5 ms each) };
    * resolves to exactly what build() returns. No clock is read: the catalog stays deterministic. */
@@ -427,12 +459,15 @@
       if (++n % every === 0) await new Promise((res) => setTimeout(res, 0));
       r = it.next();
     }
-    return r.value;
+    return applyLabels(r.value, 'labels' in opts ? opts.labels : ownerLabels());
   }
   function* steps(engine, data) {
     const samples = engine.samples;
     const pieces = [];
-    for (let i = 0; i < data.songs.length; i++) { pieces.push(analysePiece(data.songs[i])); yield { stage: 'pieces', done: i + 1, total: data.songs.length }; }
+    for (let i = 0; i < data.songs.length; i++) {
+      try { pieces.push(analysePiece(data.songs[i])); } catch (e) { /* skip chorus/custom jump stubs */ }
+      yield { stage: 'pieces', done: i + 1, total: data.songs.length };
+    }
     const programTotal = data.banks.reduce((n, list) => n + list.filter(Boolean).length, 0);
     let programDone = 0;
 
@@ -507,10 +542,11 @@
       }
     }
 
-    /* every program of every bank, in order */
-    const programs = {};
+    /* every program of every bank, in order; a bank an instrument set added (engine.kits: the kit's own names) */
+    const programs = {}, addedOf = new Map((engine.kits || []).filter((k) => !k.replaces).map((k) => [k.table, k]));   // a kit that replaces a table (his snare in table 0) adds no bank
     for (let bank = 0; bank < data.banks.length; bank++) for (const rom of data.banks[bank]) {
       if (!rom) continue;
+      const added = addedOf.get(bank), own = added && added.programs[rom.program];
       const key = `${bank}:${rom.program}`, u = use.get(key);
       const zones = rom.live.map((r, i) => {
         const s = data.samples[r.sample];
@@ -542,7 +578,7 @@
       const m = main.get(key), a = any.get(key), o = other.get(key);
       const basis = m && m.tracks ? 'main' : a && a.tracks ? 'any' : o && o.tracks ? 'other' : null, s = basis === 'main' ? m : basis === 'any' ? a : basis === 'other' ? o : null;
       const med = (xs) => (s && xs.length ? median(xs) : null);
-      const info = bank === 0 ? NAMES[rom.program] || [`Instrument ${rom.program}`, 'An instrument the catalog has no name for.'] : null;
+      const info = bank === 0 ? NAMES[rom.program] || [`Instrument ${rom.program}`, 'An instrument the catalog has no name for.'] : own ? [own.name, own.description] : null;
       const loud = t.rmsDb > -12 ? 'loud' : t.rmsDb > -20 ? 'medium loud' : 'quiet';
       programs[key] = {
         bank, program: rom.program,
@@ -550,12 +586,14 @@
         aliases: bank === 0 ? (ALIASES[rom.program] || []).slice() : [],
         nameKind: info && info[2] === true ? 'listening' : 'description',
         description: info ? info[1] : `A sound from the game, ${t.seconds} s long${rom.sustained ? ', repeating while a note is held' : ''}, ${loud}. It can be played as an instrument.`,
-        family: bank === 0 ? FAMILY_OF[rom.program] || (rom.kit ? 'Drums' : 'Hits & chops') : 'Effects & voices', role: bank === 0 ? ROLE_OF[rom.program] || (rom.kit ? 'drums' : 'fx') : 'fx',
+        family: bank === 0 ? FAMILY_OF[rom.program] || (rom.kit ? 'Drums' : 'Hits & chops') : added ? (own && own.family) || added.family : 'Effects & voices',
+        role: bank === 0 ? ROLE_OF[rom.program] || (rom.kit ? 'drums' : 'fx') : own ? own.role : 'fx',
+        added: added ? { id: added.id, title: added.title, where: added.where, credit: added.credit } : null,
         kit: rom.kit, breakKit: bank === 0 && BREAK_KITS.includes(rom.program), sustained: rom.sustained, zones, range, naturalNote,
         usage: { pieces: u ? Array.from(u.pieces).sort((x, y) => x - y) : [], notes: played, tracks: s ? s.tracks : 0, basis, volume: med(s ? s.volume : []), expression: med(s ? s.expression : []),
                  velocity: med(s ? s.velocity : []), pan: med(s ? s.pan : []), noteLength: med(s ? s.length : []), echoed: s ? s.echoed : 0, doubled: s ? s.doubled : 0, glided: s ? s.glided : 0, glides: s ? s.glides : 0 },
         tuningCents: zone.tuningCents, tuningConfidence: zone.tuningConfidence, tone: t,
-        keys: rom.kit ? kitKeys(samples, data, bank, rom, u ? u.keyUses : new Map(), bank === 0 ? breakStats[rom.program] : null) : null, tempo: null,
+        keys: rom.kit ? kitKeys(samples, data, bank, rom, u ? u.keyUses : new Map(), bank === 0 ? breakStats[rom.program] : null, own && own.keys) : null, tempo: null,
       };
       yield { stage: 'programs', done: ++programDone, total: programTotal };
     }
@@ -582,7 +620,10 @@
                    echo: x.delays.length >= 3 ? { delay: median(x.delays), level: round(median(x.levels), 2) } : null,
                    tracks: x.acc.tracks, programs: Array.from(x.programs).filter((p) => p >= 0).sort((p, q) => p - q) };
     }
-    return { version: VERSION, programs, breaks: outBreaks, roles, families: FAMILIES.slice(), study };
+    /* an added set's family goes after Leads (it is not one of Capcom's) */
+    const families = FAMILIES.slice();
+    for (const k of engine.kits || []) for (const f of [k.family, ...Object.values(k.programs || {}).map((p) => p.family)]) if (f && !families.includes(f)) families.splice(families.indexOf('Leads') + 1, 0, f);
+    return { version: VERSION, programs, breaks: outBreaks, roles, families, study };
   }
 
   /* ---- suggest(): a starting instrument and Capcom's levels for a part's role (static: no engine needed) --------- */
@@ -600,7 +641,8 @@
     fx:    { vol: 75, expr: 75, v: 45, pan: 64, echo: { delay: 24, level: 0.5 } },
   };
   /* instrument per role, steered by the MIDI part's GM program (-1 = none given): style/arrange3s.js pickProgram, where the
-   * choices were judged by ear (slap bass 19, strings 46, sax lead 57 not 42, harpsichord 58) */
+   * choices were judged by ear in songs (19 on the slap bass part, strings 46, the sax lead on 57 not 42, harpsichord 58).
+   * These are the parts' approved sounds, not the programs' identities: his 12-06 names say 19 is a synth bass and 57 an ambient pad. */
   function pickProgram(role, gm) {
     const in_ = (a, b) => gm >= a && gm <= b;
     if (role === 'bass') return in_(36, 37) ? 19 : in_(38, 39) ? 18 : 20;
@@ -633,7 +675,7 @@
     return p ? p.name : program == null ? 'Instrument chosen during the song' : `Instrument ${program}`;
   }
 
-  const api = { VERSION, build, buildAsync, suggest, nameOf, NAMES, FAMILIES, ROLES, BREAK_KITS, EFFECT_BANKS, FAMILY_OF, ROLE_OF, walk, analysePiece, slice, tone, tuning, ROOT_RATE };
+  const api = { VERSION, build, buildAsync, labelsRevision, applyLabels, suggest, nameOf, NAMES, FAMILIES, ROLES, BREAK_KITS, EFFECT_BANKS, FAMILY_OF, ROLE_OF, walk, analysePiece, slice, tone, tuning, ROOT_RATE };
   g.SF3Catalog = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

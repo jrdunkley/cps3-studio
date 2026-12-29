@@ -46,7 +46,7 @@
   const GAMES = {
     sfiii3: {
       id: 'sfiii3', title: 'Street Fighter III 3rd Strike', zip: 'sfiii3.zip', banks: [1, 2], keys: [0xA55432B4, 0x0C129981], decrypt: true,
-      program: members('sfiii3', [1, 2], 4), graphics: members('sfiii3', [3, 4, 5, 6], 8), soundMembers: 4,
+      program: members('sfiii3', [1, 2], 4), graphics: members('sfiii3', [3, 4, 5, 6], 8), soundMembers: 4, soundMaxMembers: 8,
       revisions: [
         { id: 'sfiii3nr1', title: 'Japan 990512 NO CD (rev 1)', zip: 'sfiii3nr1.zip', supported: true, bank1: [0x66E66235, 0x186E8C5F, 0xBCE18CAB, 0x129DC2C9],
           sha256: '35ac2d569893926599b0f68d772e98f412573fb76b305ba3ed910f6136dd2de0' },
@@ -300,12 +300,14 @@
     const supported = !!(rev && rev.supported);
     if (!supported) {
       if (G.id !== 'sfiii3') notes.push(`The Studio's music tools are made for Street Fighter III 3rd Strike (Japan 990512 NO CD), not for ${G.title}.`);
-      else if (rev) notes.push(`This is ${rev.title}. The Studio's music tools are made for the Japan 990512 NO CD release: add ${SUPPORTED_ZIP} as well to use them.`);
-      else notes.push(`This program image is not one the Studio knows (it differs from the releases it has seen, for example because it was changed). It opens, but the music tools only work with the Japan 990512 NO CD release (${SUPPORTED_ZIP}).`);
+      else if (rev) notes.push(`This is ${rev.title}. The Studio's tools are made for the Japan 990512 NO CD release: add ${SUPPORTED_ZIP} as well to use them.`);
+      else notes.push(`This is a modified or custom Street Fighter III 3rd Strike program image (${hash.slice(0, 12)}).`);
     }
-    const userImage = user(picked, G, opts.music ? { pairs: G.soundMembers / 2 } : undefined);
-    return { game: G.id, title: G.title, revision: rev ? rev.id : 'unknown', revisionTitle: rev ? rev.title : 'an unknown release', supported,
-             program: image, user: userImage, data: opts.graphics ? userImage : undefined, userMembers: userImage.length / LANE, sha256: hash, notes };
+    const maxSound = G.soundMaxMembers || G.soundMembers;
+    const userImage = user(picked, G, opts.music ? { pairs: maxSound / 2 } : undefined);
+    const dataSha256 = opts.graphics ? await sha256(userImage) : undefined;
+    return { game: G.id, title: G.title, revision: rev ? rev.id : 'custom', revisionTitle: rev ? rev.title : 'a custom or modified release', supported,
+             program: image, user: userImage, data: opts.graphics ? userImage : undefined, dataSha256, userMembers: userImage.length / LANE, sha256: hash, notes };
   }
 
   /* what a caller needs to unpack from the zips: the program members of every known game and the sound members;
@@ -314,7 +316,7 @@
     const set = new Set();
     for (const G of Object.values(GAMES)) {
       for (const n of G.program) set.add(n);
-      (opts && opts.graphics ? G.graphics : G.graphics.slice(0, G.soundMembers)).forEach((n) => set.add(n));
+      (opts && opts.graphics ? G.graphics : G.graphics.slice(0, G.soundMaxMembers || G.soundMembers)).forEach((n) => set.add(n));
     }
     return (name) => set.has(baseName(name));
   }
@@ -385,8 +387,10 @@
     const saved = await store.get('images'); if (!saved) return null;
     const program = await readChunks(store,saved.items.program), item = saved.items.data || saved.items.user;
     if (opts.graphics && !saved.items.data) return null;
-    const user = await readChunks(store,item,opts.graphics ? undefined : gameOf(saved.metadata.game).soundMembers * LANE);
-    return { ...saved.metadata, program, user, data: opts.graphics ? user : undefined, userMembers: user.length / LANE };
+    const G = gameOf(saved.metadata.game);
+    const user = await readChunks(store,item,opts.graphics ? undefined : (G.soundMaxMembers || G.soundMembers) * LANE);
+    const dataSha256 = saved.items.data ? saved.items.data.sha256 : undefined;
+    return { ...saved.metadata, program, user, data: opts.graphics ? user : undefined, dataSha256, userMembers: user.length / LANE };
   }
   async function saveZips(store, zips) { return saveChunks(store,'archives',zips,{}); }
   async function restoreZips(store) { const saved = await store.get('archives'); if (!saved) return null; const out = {}; for (const [name,item] of Object.entries(saved.items)) out[name] = await readChunks(store,item); return out; }
