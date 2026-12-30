@@ -152,7 +152,7 @@ docs/                   working across the modules
 - [Music guide](music_editor/docs/README.md), [composing](music_editor/docs/COMPOSING.md) and [file formats](music_editor/docs/FORMATS.md)
 - [Music ROM guide](music_editor/docs/ROM_GUIDE.md) and [Art ROM guide](art_editor/docs/ROM_GUIDE.md)
 - [Contributing](CONTRIBUTING.md) and [third-party notes](THIRD_PARTY.md)
-- [Empirical Hardware Characterization of the CPS3](https://doi.org/10.5281/zenodo.25767757) — measured CPS3 board timing, PPU, DMA, and sound-chip hardware reference
+- [Empirical Hardware Characterization of the CPS3](https://doi.org/10.5281/zenodo.25767757) - measured CPS3 board timing, PPU, DMA, and sound-chip hardware reference
 
 ## Legal
 
